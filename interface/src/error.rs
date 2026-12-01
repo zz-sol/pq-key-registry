@@ -3,7 +3,7 @@
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryError {
-    /// The handler exists in the interface but is not implemented yet.
+    /// Reserved. Returned by no handler since v1 was implemented.
     NotImplemented = 0,
     /// The registry account does not match `[REGISTRY_SEED, wallet]`.
     InvalidRegistryAddress = 1,
@@ -13,6 +13,10 @@ pub enum RegistryError {
     Uninitialized = 3,
     /// The root is the zero root.
     ZeroRoot = 4,
+    /// The signing wallet is not the one the registry belongs to.
+    WalletMismatch = 5,
+    /// `Close` was asked to send the lamports to the registry itself.
+    InvalidDestination = 6,
 }
 
 impl From<RegistryError> for u32 {

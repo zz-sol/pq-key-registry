@@ -12,6 +12,7 @@
 
 pub mod backend;
 pub mod derive;
+pub mod kat;
 pub mod keyfile;
 pub mod keyset;
 pub mod tree;
@@ -32,6 +33,10 @@ pub enum Error {
     RootMismatch,
     /// A key file is malformed or inconsistent.
     InvalidKeyFile(String),
+    /// The BIP39 mnemonic is invalid.
+    InvalidMnemonic(String),
+    /// The backend does not reproduce a known answer.
+    KnownAnswer(String),
 }
 
 impl std::fmt::Display for Error {
@@ -45,6 +50,8 @@ impl std::fmt::Display for Error {
             }
             Error::RootMismatch => write!(f, "rebuilt root does not match expected root"),
             Error::InvalidKeyFile(e) => write!(f, "invalid key file: {e}"),
+            Error::InvalidMnemonic(e) => write!(f, "invalid mnemonic: {e}"),
+            Error::KnownAnswer(e) => write!(f, "known-answer test failed: {e}"),
         }
     }
 }

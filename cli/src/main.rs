@@ -1,5 +1,10 @@
 //! `pq-key-registry` command line tool. Commands that need an RPC connection
 //! stop after preparing the instruction; sending it is not implemented yet.
+//!
+//! DEMO ONLY: secrets (`--mnemonic`, `--bip39-passphrase`, `--master-secret`)
+//! are passed as command-line arguments, which leak into shell history and the
+//! process list. A production tool must read them from a file, stdin or a
+//! prompt, and zeroize every copy.
 
 use {
     clap::{Args, Parser, Subcommand},
@@ -7,7 +12,8 @@ use {
         instruction::RegistryInstruction, merkle::Hash32, scheme::SchemeId,
     },
     pq_key_registry_keygen::{
-        backend::RustCryptoBackend, derive::MasterSecret, keyfile::KeyFile, keyset::KeySet, tree,
+        backend::RustCryptoBackend, derive::MasterSecret, kat, keyfile::KeyFile, keyset::KeySet,
+        tree,
     },
     std::{fs, io::Write, path::PathBuf, process::ExitCode, time::Instant},
 };
@@ -19,13 +25,35 @@ struct Cli {
     command: Command,
 }
 
+/// Where the master secret comes from: exactly one of `--mnemonic` or
+/// `--master-secret`.
+///
+/// WARNING (demo only): secrets on the command line leak into shell history
+/// and the process list. Do not use real funds' secrets with this tool.
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+struct SecretArgs {
+    /// The wallet's BIP39 mnemonic (English). The master secret is derived
+    /// from its BIP39 seed (see README). DEMO ONLY: leaks via argv.
+    #[arg(long)]
+    mnemonic: Option<String>,
+    /// A raw master secret, hex, from `new-secret`, for wallets without a
+    /// mnemonic. DEMO ONLY: leaks via argv.
+    #[arg(long)]
+    master_secret: Option<String>,
+}
+
 /// Which keys to derive.
 #[derive(Args)]
 struct KeyArgs {
-    /// Master secret, hex. TODO: read from a file / derive from a BIP39
-    /// mnemonic.
+    #[command(flatten)]
+    secret: SecretArgs,
+    /// BIP39 passphrase ("25th word"), if the wallet uses one. Only with
+    /// `--mnemonic`. DEMO ONLY: leaks via argv.
     #[arg(long)]
-    master_secret: String,
+    bip39_passphrase: Option<String>,
+    /// Which wallet's key tree. By convention, the wallet at Solana path
+    /// `m/44'/501'/<account-index>'/0'`.
     #[arg(long, default_value_t = 0)]
     account_index: u32,
     /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex
@@ -44,8 +72,11 @@ struct KeyArgs {
 enum Command {
     /// List supported signature schemes and their IDs.
     Schemes,
-    /// Generate a random master secret and print it as hex.
+    /// Generate a random master secret and print it as hex (for wallets
+    /// without a BIP39 mnemonic; back it up separately).
     NewSecret,
+    /// Check the signature backend against every known-answer vector.
+    Kat,
     /// Self-check every key and print the resulting root.
     Root(KeyArgs),
     /// Self-check every key and compare against an expected root.
@@ -74,15 +105,30 @@ enum Command {
     },
 }
 
-fn parse_master(hex_str: &str) -> Result<MasterSecret, String> {
-    let bytes = hex::decode(hex_str).map_err(|e| format!("master secret: {e}"))?;
-    MasterSecret::from_bytes(&bytes).ok_or_else(|| "master secret must be >= 32 bytes".into())
+fn master_secret(args: &KeyArgs) -> Result<MasterSecret, String> {
+    match (&args.secret.mnemonic, &args.secret.master_secret) {
+        (Some(words), _) => {
+            let passphrase = args.bip39_passphrase.as_deref().unwrap_or("");
+            MasterSecret::from_mnemonic(words, passphrase).map_err(|e| e.to_string())
+        }
+        (None, Some(_)) if args.bip39_passphrase.is_some() => {
+            Err("--bip39-passphrase only applies with --mnemonic".into())
+        }
+        (None, Some(hex_str)) => {
+            let bytes = hex::decode(hex_str).map_err(|e| format!("master secret: {e}"))?;
+            MasterSecret::from_bytes(&bytes)
+                .ok_or_else(|| "master secret must be >= 32 bytes".into())
+        }
+        (None, None) => unreachable!("clap requires one secret source"),
+    }
 }
 
 /// The only way this tool produces a root: derive and self-check every key.
 /// Also writes the key file if one was requested.
 fn checked_root(args: &KeyArgs) -> Result<Hash32, String> {
-    let master = parse_master(&args.master_secret)?;
+    let master = master_secret(args)?;
+    let schemes: Vec<SchemeId> = args.keys.entries().iter().map(|(s, _)| *s).collect();
+    kat::check(&RustCryptoBackend, &schemes).map_err(|e| e.to_string())?;
     eprintln!("self-checking {} keys ({})...", args.keys.len(), args.keys);
     let start = Instant::now();
     let c = tree::checked_commitment(&RustCryptoBackend, &master, args.account_index, &args.keys)
@@ -121,6 +167,11 @@ fn run(cli: Cli) -> Result<(), String> {
         }
         Command::NewSecret => {
             println!("{}", hex::encode(MasterSecret::generate().as_bytes()));
+            Ok(())
+        }
+        Command::Kat => {
+            kat::check_all(&RustCryptoBackend).map_err(|e| e.to_string())?;
+            println!("ok: every scheme matches its known answers");
             Ok(())
         }
         Command::Root(args) => {

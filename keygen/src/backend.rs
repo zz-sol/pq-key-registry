@@ -31,14 +31,25 @@ pub trait SignatureBackend {
 }
 
 /// Pure-Rust backend: RustCrypto `ml-dsa` and `slh-dsa`, and `fn-dsa` for
-/// Falcon. Crate versions are pinned exactly in `Cargo.toml`.
+/// FN-DSA-R3. Crate versions are pinned exactly in `Cargo.toml`, and
+/// [`crate::kat::check`] pins their output.
 ///
 /// - ML-DSA: `KeyGen_internal(ξ)` (FIPS 204). The secret key is `ξ`.
+///   Signatures: pure ML-DSA, empty context, deterministic variant.
 /// - SLH-DSA: `slh_keygen_internal(SK.seed, SK.prf, PK.seed)` (FIPS 205).
-/// - Falcon: `fn-dsa` keygen with the 32-byte seed as its only randomness.
-///   The public key uses the round-3 Falcon encoding. Signing and verifying
-///   use `fn-dsa`'s (FN-DSA draft) message hashing; this only affects the
-///   self-check, not what is committed.
+///   Signatures: pure SLH-DSA, empty context, deterministic variant.
+/// - FN-DSA-R3: `fn-dsa` 0.4.0 keygen with the 32-byte seed as its only
+///   randomness. Round-3 Falcon key and signature *encodings* (key header
+///   `0x00 + logn`, signature header `0x30 + logn`, 40-byte nonce), but
+///   `fn-dsa`'s message hashing, which round-3 Falcon verifiers reject:
+///
+///   ```text
+///   mu = SHAKE256(SHAKE256(pk)[..64] || 0x00 || 0x00 || msg)[..64]
+///   c  = HashToPoint(SHAKE256(nonce || mu)), 16-bit samples little-endian
+///   ```
+///
+///   (raw-message mode, empty context). This is what the runtime must
+///   verify for `0x0201`/`0x0202`.
 #[derive(Default)]
 pub struct RustCryptoBackend;
 
@@ -213,8 +224,8 @@ impl SignatureBackend for RustCryptoBackend {
             S::MlDsa44 => mldsa::keypair::<ml_dsa::MlDsa44>(seed),
             S::MlDsa65 => mldsa::keypair::<ml_dsa::MlDsa65>(seed),
             S::MlDsa87 => mldsa::keypair::<ml_dsa::MlDsa87>(seed),
-            S::Falcon512 => falcon::keypair(fn_dsa::FN_DSA_LOGN_512, seed),
-            S::Falcon1024 => falcon::keypair(fn_dsa::FN_DSA_LOGN_1024, seed),
+            S::FnDsaR3_512 => falcon::keypair(fn_dsa::FN_DSA_LOGN_512, seed),
+            S::FnDsaR3_1024 => falcon::keypair(fn_dsa::FN_DSA_LOGN_1024, seed),
             S::SlhDsaSha2_128s => slhdsa::keypair::<Sha2_128s>(seed),
             S::SlhDsaShake128s => slhdsa::keypair::<Shake128s>(seed),
             S::SlhDsaSha2_192s => slhdsa::keypair::<Sha2_192s>(seed),
@@ -230,7 +241,7 @@ impl SignatureBackend for RustCryptoBackend {
             S::MlDsa44 => mldsa::sign::<ml_dsa::MlDsa44>(sk, msg),
             S::MlDsa65 => mldsa::sign::<ml_dsa::MlDsa65>(sk, msg),
             S::MlDsa87 => mldsa::sign::<ml_dsa::MlDsa87>(sk, msg),
-            S::Falcon512 | S::Falcon1024 => falcon::sign(sk, msg),
+            S::FnDsaR3_512 | S::FnDsaR3_1024 => falcon::sign(sk, msg),
             S::SlhDsaSha2_128s => slhdsa::sign::<Sha2_128s>(sk, msg),
             S::SlhDsaShake128s => slhdsa::sign::<Shake128s>(sk, msg),
             S::SlhDsaSha2_192s => slhdsa::sign::<Sha2_192s>(sk, msg),
@@ -246,7 +257,7 @@ impl SignatureBackend for RustCryptoBackend {
             S::MlDsa44 => mldsa::verify::<ml_dsa::MlDsa44>(pk, msg, sig),
             S::MlDsa65 => mldsa::verify::<ml_dsa::MlDsa65>(pk, msg, sig),
             S::MlDsa87 => mldsa::verify::<ml_dsa::MlDsa87>(pk, msg, sig),
-            S::Falcon512 | S::Falcon1024 => falcon::verify(pk, msg, sig),
+            S::FnDsaR3_512 | S::FnDsaR3_1024 => falcon::verify(pk, msg, sig),
             S::SlhDsaSha2_128s => slhdsa::verify::<Sha2_128s>(pk, msg, sig),
             S::SlhDsaShake128s => slhdsa::verify::<Shake128s>(pk, msg, sig),
             S::SlhDsaSha2_192s => slhdsa::verify::<Sha2_192s>(pk, msg, sig),

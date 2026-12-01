@@ -11,7 +11,22 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pinocchio = { workspace = true }
+pinocchio-system = { workspace = true }
 pq-key-registry-interface = { workspace = true }
+
+# Off-chain builds (tests, IDE) need a software curve check for
+# `find_program_address`; on SBF it is a syscall.
+[target.'cfg(not(any(target_os = "solana", target_arch = "bpf")))'.dependencies]
+solana-address = { version = "2", features = ["curve25519"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Tests run the compiled program: `cargo build-sbf` first.
+mollusk-svm = "0.18"
+pq-key-registry-interface = { workspace = true, features = ["std"] }
+solana-account = "5"
+solana-instruction = "4"
+solana-program-error = "3"
+solana-pubkey = "4"

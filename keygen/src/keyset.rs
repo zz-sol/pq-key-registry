@@ -25,7 +25,7 @@ use {
 /// scheme, and SLH-DSA is the hash-based fallback if lattices fall.
 pub const DEFAULT_KEY_SET: [(SchemeId, u16); 3] = [
     (SchemeId::MlDsa44, 1),
-    (SchemeId::Falcon512, 1),
+    (SchemeId::FnDsaR3_512, 1),
     (SchemeId::SlhDsaSha2_128s, 1),
 ];
 
@@ -155,17 +155,17 @@ mod tests {
 
     #[test]
     fn canonical_order_and_indices() {
-        let a = KeySet::new([(SchemeId::Falcon512, 2), (SchemeId::MlDsa44, 3)]).unwrap();
+        let a = KeySet::new([(SchemeId::FnDsaR3_512, 2), (SchemeId::MlDsa44, 3)]).unwrap();
         let b: KeySet = "0x0201=2, 0x0101=3".parse().unwrap();
         assert_eq!(a, b);
         assert_eq!(a.to_string(), "0x0101=3,0x0201=2");
         assert_eq!(a.leaf_index(SchemeId::MlDsa44, 2), Some(2));
-        assert_eq!(a.leaf_index(SchemeId::Falcon512, 0), Some(3));
-        assert_eq!(a.leaf_index(SchemeId::Falcon512, 2), None);
+        assert_eq!(a.leaf_index(SchemeId::FnDsaR3_512, 0), Some(3));
+        assert_eq!(a.leaf_index(SchemeId::FnDsaR3_512, 2), None);
         assert_eq!(a.leaf_index(SchemeId::MlDsa65, 0), None);
         let leaves: Vec<_> = a.leaves().collect();
         assert_eq!(leaves.len(), 5);
-        assert_eq!(leaves[3], (3, SchemeId::Falcon512, 0));
+        assert_eq!(leaves[3], (3, SchemeId::FnDsaR3_512, 0));
     }
 
     #[test]

@@ -25,7 +25,9 @@ impl KeyTree {
             let next = layers
                 .last()
                 .unwrap()
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| node_hash(&p[0], &p[1]))
                 .collect();
             layers.push(next);
@@ -208,7 +210,7 @@ mod tests {
         let tree = build_tree(&MockBackend, &master, 0, &set).unwrap();
         let root = tree.root();
 
-        let idx = set.leaf_index(SchemeId::Falcon512, 5).unwrap();
+        let idx = set.leaf_index(SchemeId::FnDsaR3_512, 5).unwrap();
         assert!(verify_proof(&root, &tree.leaf(idx), idx, &tree.proof(idx)));
         // Leaves past the key set stay empty.
         assert_eq!(tree.leaf(set.len()), EMPTY_LEAF);
@@ -231,7 +233,7 @@ mod tests {
             full.entries()
                 .iter()
                 .copied()
-                .filter(|(s, _)| !matches!(s, SchemeId::Falcon512 | SchemeId::Falcon1024)),
+                .filter(|(s, _)| !matches!(s, SchemeId::FnDsaR3_512 | SchemeId::FnDsaR3_1024)),
         )
         .unwrap();
         let a = build_tree(&MockBackend, &master, 0, &full).unwrap();
