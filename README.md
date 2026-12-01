@@ -4,10 +4,20 @@ Lets a Solana wallet commit, today, to a set of post-quantum (PQ) public keys,
 so that if ed25519 is ever broken the wallet can still be controlled with those
 keys.
 
-> **Status:** skeleton. The interface (scheme IDs, Merkle format, account and
-> instruction layouts), key derivation, the pure-Rust signature backend and
-> the offline self-check are implemented and tested. The on-chain handlers and
-> sending transactions from the CLI are placeholders.
+> **Status:** demo. The interface (scheme IDs, Merkle format, account and
+> instruction layouts), key derivation (including from a BIP39 mnemonic), the
+> pure-Rust signature backend with its known-answer tests, the offline
+> self-check and the on-chain `Create`, `Update` and `Close` handlers are
+> implemented and tested. Sending transactions from the CLI is a placeholder.
+
+> [!WARNING]
+> **Demo only: secrets on the command line.** The CLI takes the mnemonic, the
+> BIP39 passphrase and the raw master secret as command-line arguments
+> (`--mnemonic`, `--bip39-passphrase`, `--master-secret`). They end up in
+> shell history and are visible to other processes (`ps`,
+> `/proc/*/cmdline`), and the CLI does not zeroize every copy. Do not use it
+> with a wallet that holds real funds. Before production, read secrets from a
+> file, stdin or a prompt, and zeroize them.
 
 ## Overview
 
@@ -36,14 +46,17 @@ it reads.
 | Crate | Path | Purpose |
 |---|---|---|
 | `pq-key-registry-interface` | [`interface/`](interface) | `no_std`, SBF-safe. Scheme IDs, Merkle hashing, account layout, instruction encoding. Shared with the program, the client and, later, the runtime. |
-| `pq-key-registry-program` | [`program/`](program) | On-chain program (pinocchio). Handlers are placeholders. |
-| `pq-key-registry-keygen` | [`keygen/`](keygen) | Off-chain: master secret → per-key seeds → key pairs → Merkle tree over a key set; offline self-check; key file. Signature schemes go through a `SignatureBackend` trait, implemented with pure-Rust crates (RustCrypto `ml-dsa`, `slh-dsa`; `fn-dsa`). |
-| `pq-key-registry-cli` | [`cli/`](cli) | `pq-key-registry` binary: `schemes`, `new-secret`, `root`, `self-check`, `register` and `update` (self-check done, sending the transaction is a placeholder), `check-key-file`, and a placeholder for `close`. |
+| `pq-key-registry-program` | [`program/`](program) | On-chain program (pinocchio): `Create`, `Update`, `Close`. |
+| `pq-key-registry-keygen` | [`keygen/`](keygen) | Off-chain: BIP39 mnemonic → master secret → per-key seeds → key pairs → Merkle tree over a key set; offline self-check; key file; known-answer tests (`kat`). Signature schemes go through a `SignatureBackend` trait, implemented with pure-Rust crates (RustCrypto `ml-dsa`, `slh-dsa`; `fn-dsa`). |
+| `pq-key-registry-cli` | [`cli/`](cli) | `pq-key-registry` binary: `schemes`, `new-secret`, `kat`, `root`, `self-check`, `register` and `update` (self-check done, sending the transaction is a placeholder), `check-key-file`, and a placeholder for `close`. |
 
 ```sh
-cargo test --workspace --release   # includes the NIST known-answer tests
-cargo build-sbf --manifest-path program/Cargo.toml
+cargo build-sbf --manifest-path program/Cargo.toml  # the program tests run this .so
+cargo test --workspace --release   # includes the known-answer tests
 ```
+
+`rust-toolchain.toml` pins rustc 1.98.1, which the program tests' harness
+(mollusk-svm 0.18, Agave 4.4) needs. `cargo build-sbf` uses its own toolchain.
 
 ## Protocol
 
@@ -55,17 +68,19 @@ a new leaf/node tag version.
 ### Signature schemes
 
 Every parameter set has its own `u16` ID: the high byte is the family, the low
-byte the parameter set. `0` means "none". IDs are never reused. If a scheme's
-encoding changes, it gets a new ID; for example, final FIPS 206 FN-DSA will be
-`0x0211..` rather than reusing the round-3 Falcon IDs.
+byte the parameter set. `0` means "none". An ID fixes everything a wallet and
+the runtime must agree on: key generation from the seed, the public key
+encoding, and how signatures are made and verified. IDs are never reused. If
+any of that changes, it gets a new ID; for example, final FIPS 206 FN-DSA will
+be `0x0211..` if it differs from FN-DSA-R3.
 
 | ID | Scheme | pk (B) | max sig (B) | keygen seed (B) |
 |---|---|---|---|---|
 | `0x0101` | ML-DSA-44 | 1312 | 2420 | 32 (`ξ`) |
 | `0x0102` | ML-DSA-65 | 1952 | 3309 | 32 |
 | `0x0103` | ML-DSA-87 | 2592 | 4627 | 32 |
-| `0x0201` | Falcon-512 (round 3) | 897 | 752 | 32 |
-| `0x0202` | Falcon-1024 (round 3) | 1793 | 1462 | 32 |
+| `0x0201` | FN-DSA-R3-512 | 897 | 752 | 32 |
+| `0x0202` | FN-DSA-R3-1024 | 1793 | 1462 | 32 |
 | `0x0301` | SLH-DSA-SHA2-128s | 32 | 7856 | 48 |
 | `0x0302` | SLH-DSA-SHAKE-128s | 32 | 7856 | 48 |
 | `0x0303` | SLH-DSA-SHA2-192s | 48 | 16224 | 72 |
@@ -76,18 +91,38 @@ encoding changes, it gets a new ID; for example, final FIPS 206 FN-DSA will be
 The keygen seed is the input to the scheme's deterministic key generation:
 
 - ML-DSA: `ξ` (FIPS 204 `KeyGen_internal`), via RustCrypto `ml-dsa`.
+  Signatures are pure ML-DSA with an empty context.
 - SLH-DSA: `SK.seed‖SK.prf‖PK.seed` (FIPS 205 `slh_keygen_internal`), via
-  RustCrypto `slh-dsa`.
-- Falcon: keys come from the `fn-dsa` crate's keygen, with the 32-byte seed
-  as its only randomness. The public key is in the round-3 Falcon encoding.
-  `fn-dsa` tracks FN-DSA (FIPS 206), which is not final yet. If the final
-  standard's keys or signatures differ, it gets new scheme IDs (`0x0211..`);
-  `0x0201` and `0x0202` keep meaning what they mean today.
+  RustCrypto `slh-dsa`. Signatures are pure SLH-DSA with an empty context.
+- FN-DSA-R3: Falcon exactly as the `fn-dsa` 0.4.0 crate implements it. That
+  crate tracks FN-DSA (FIPS 206), which is not final, so FN-DSA-R3 is defined
+  by that version, not by a standard:
+  - Keygen: `fn-dsa` 0.4.0's keygen with the 32-byte seed as its only
+    randomness.
+  - Encodings: round-3 Falcon (public key header `0x00 + logn`, signature
+    header `0x30 + logn`, 40-byte nonce, compressed `s2`).
+  - Message hashing: `fn-dsa`'s, which round-3 Falcon verifiers reject:
+    `mu = SHAKE256(SHAKE256(pk)[..64] ‖ 0x00 ‖ 0x00 ‖ msg)[..64]`, then
+    `c = HashToPoint(SHAKE256(nonce ‖ mu))` with 16-bit samples read
+    little-endian (raw-message mode, empty context).
+
+  If final FIPS 206 differs in any of these, it gets new IDs (`0x0211..`), and
+  `0x0201`/`0x0202` keep meaning what they mean today.
 
 The crate versions are pinned exactly (`=x.y.z`), and keygen output must never
-change for an existing ID. `keygen/tests/nist_kat.rs` checks ML-DSA and
-SLH-DSA keygen against NIST's ACVP known-answer vectors, and pins Falcon keygen
-with a regression vector until NIST publishes FN-DSA vectors.
+change for an existing ID. The pins only bind this repository's own builds
+(through `Cargo.lock`); a crate using `pq-key-registry-keygen` as a library
+resolves its own transitive dependencies. So the known answers ship inside the
+library ([`keygen/kat/`](keygen/kat)) and `keygen::kat::check(backend, schemes)`
+checks them at run time:
+
+- ML-DSA and SLH-DSA: NIST ACVP keyGen vectors, two per parameter set.
+- FN-DSA-R3: `SHA-256(pk)` for a fixed seed (pins keygen) and a fixed
+  signature (pins verification), both from `fn-dsa` 0.4.0.
+
+The CLI runs the check for every scheme in the key set before computing a
+root, and `pq-key-registry kat` checks all of them. Other clients must do the
+same.
 
 ### Key derivation
 
@@ -100,10 +135,10 @@ seed = HKDF-Expand(PRK,
 (pk, sk) = Scheme.KeyGen(seed)
 ```
 
-- `master_secret` is at least 32 bytes. For now, `pq-key-registry new-secret`
-  generates 32 random bytes from the operating system's CSPRNG. TODO: derive
-  it from the wallet's BIP39 mnemonic on a dedicated path, so no separate
-  backup is needed.
+- `master_secret` is at least 32 bytes. It normally comes from the wallet's
+  BIP39 mnemonic (below). Wallets without one can use
+  `pq-key-registry new-secret`, which prints 32 random bytes from the
+  operating system's CSPRNG; that secret needs its own backup.
 - All derivation is hardened. There is no PQ equivalent of a BIP32 xpub, so
   every key needs the master secret.
 - `account_index` gives each wallet address its own independent tree. Revealing
@@ -111,6 +146,25 @@ seed = HKDF-Expand(PRK,
 - `Scheme.KeyGen(seed)` must produce the same output forever. The registry
   commits to its output, and recovery years later depends on reproducing it
   exactly.
+
+**Master secret from BIP39.** So the wallet's existing mnemonic backup also
+covers its PQ keys:
+
+```text
+bip39_seed    = BIP39 seed(mnemonic, passphrase)       (PBKDF2-HMAC-SHA512, 64 bytes)
+master_secret = HMAC-SHA512(key = "pq-key-registry/v1/bip39", bip39_seed)
+```
+
+- It is derived from the BIP39 seed, never from the wallet's ed25519 key. A
+  quantum attacker recovers the ed25519 scalar from the wallet address (which
+  *is* the public key), but the scalar comes out of a one-way hash of the
+  seed, so the seed and this master secret stay secret.
+- By convention, `account_index` `i` is the key tree of the wallet at Solana
+  path `m/44'/501'/i'/0'` (the account path common Solana wallets use), so a wallet restored from the mnemonic finds
+  its trees without extra metadata. A wallet using the seed directly (no
+  derivation path) uses `account_index` 0.
+- CLI: `--mnemonic "<words>" [--bip39-passphrase <p>]`, or
+  `--master-secret <hex>` for a raw secret (see the warning at the top).
 
 ### Key tree
 
@@ -131,7 +185,7 @@ The default key set is one key from each family:
 | Scheme | Why |
 |---|---|
 | ML-DSA-44 | Main FIPS lattice scheme. |
-| Falcon-512 | Smallest signatures, so the cheapest post-Q-day transactions. |
+| FN-DSA-R3-512 | Smallest signatures, so the cheapest post-Q-day transactions. |
 | SLH-DSA-SHA2-128s | Hash-based, so it survives a break of lattices. |
 
 Each key can sign many times, so one per scheme is enough. A wallet that wants
@@ -193,8 +247,8 @@ exactly the key set. The CLI never overwrites an existing key file.
 
 ### Offline self-check
 
-`pq-key-registry self-check --master-secret … --account-index … [--keys …] --root …`
-re-derives every key, checks the public-key length, signs and verifies
+`pq-key-registry self-check --mnemonic … --account-index … [--keys …] --root …`
+runs the known-answer tests for the key set's schemes, re-derives every key, checks the public-key length, signs and verifies
 `"pq-key-registry/v1/self-check"` with each key, rebuilds the tree and compares
 the root. It runs entirely offline. It proves the master secret controls the
 registered root and that every committed key actually works.
@@ -205,7 +259,7 @@ Silicon laptop (release build, derive + keygen + sign + verify per key):
 | Key | Time |
 |---|---|
 | ML-DSA-44 | ~1 ms |
-| Falcon-512 | ~4 ms |
+| FN-DSA-R3-512 | ~4 ms |
 | SLH-DSA-SHA2-128s | ~90 ms |
 | SLH-DSA-SHAKE-128s | ~630 ms |
 | Default key set (3 keys) | ~85 ms |
@@ -217,7 +271,7 @@ cannot be reproduced or do not work goes unnoticed until Q-day, when it can no
 longer be fixed. The
 self-check is therefore **required before registering**:
 
-- `pq-key-registry register --master-secret … --account-index … [--keys …]`
+- `pq-key-registry register --mnemonic … --account-index … [--keys …]`
   takes no root as input. It re-derives and self-checks every key, and only
   if that succeeds does it register the root it just built. There is no flag
   to skip the check.
@@ -258,11 +312,15 @@ The first byte is the discriminator; the remaining fields are fixed-layout.
 
 | # | Instruction | Data | Accounts | Effect |
 |---|---|---|---|---|
-| 0 | `Create` | `root:[32]` | `[s] wallet`, `[sw] payer`, `[w] registry`, `system_program` | Creates the PDA, funded by `payer`, and stores the root, which must not be the zero root. |
+| 0 | `Create` | `root:[32]` | `[s] wallet`, `[sw] payer`, `[w] registry`, `system_program` | Creates the PDA, funded by `payer`, and stores the root, which must not be the zero root. If someone already sent lamports to the PDA, it is topped up to rent-exempt and allocated and assigned instead, so pre-funding cannot block registration. |
 | 1 | `Update` | `new_root:[32]` | `[s] wallet`, `[w] registry` | Replaces the root immediately; the new root must not be zero. |
 | 2 | `Close` | — | `[s] wallet`, `[w] registry`, `[w] destination` | Deletes the registry and sends its lamports to `destination`. The wallet no longer has a registered root. |
 
-Every instruction is authorized by the wallet's ed25519 signature. After the
+Every instruction is authorized by the wallet's ed25519 signature. `Update`
+and `Close` also check that the registry is owned by the program, is
+initialized, belongs to the signing wallet and sits at its PDA; `Close`
+refuses `destination == registry`. Errors are `ProgramError::Custom(code)`
+with the codes in [`interface/src/error.rs`](interface/src/error.rs). After the
 Q-day restart, patched validators no longer accept ed25519, so these
 instructions stop working on their own.
 
@@ -294,7 +352,7 @@ cancel forged ones.
   proof of possession is needed beforehand: the owner committed the root, so
   inclusion already shows the key is theirs.
 - Spend size. The PQ part alone is `6 + pk + 320 + sig` bytes: about 2.0 KB
-  for Falcon-512, 4.1 KB for ML-DSA-44 and 8.2 KB for SLH-DSA-128s, all above
+  for FN-DSA-R3-512, 4.1 KB for ML-DSA-44 and 8.2 KB for SLH-DSA-128s, all above
   today's 1232-byte transaction limit. Solana is raising the transaction size
   limit separately; that is out of scope for this registry.
 - Rotating the root, authorized by a PQ signature.
@@ -303,11 +361,10 @@ cancel forged ones.
 
 ## TODO
 
-- On-chain handlers for `Create`, `Update` and `Close`.
 - CLI: build and send transactions for `register`, `update` and `close`.
-- Derive the master secret from the wallet's BIP39 mnemonic on a dedicated
-  path, so no separate backup is needed. Today `new-secret` generates a
-  random one.
+- Production secret handling: read the mnemonic and passphrase from a file,
+  stdin or a prompt instead of argv, and zeroize every copy.
+- A real program ID (`PROGRAM_ID` is all zeros).
 
 ## License
 
