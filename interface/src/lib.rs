@@ -24,8 +24,3 @@ pub const PROGRAM_ID: [u8; 32] = [0u8; 32];
 
 /// Seed prefix for registry PDAs: `[REGISTRY_SEED, wallet_address]`.
 pub const REGISTRY_SEED: &[u8] = b"registry";
-
-/// Number of slots a proposed root update must wait before it can be applied.
-///
-/// Placeholder value (~1 day at 400ms slots); see the README's open questions.
-pub const UPDATE_DELAY_SLOTS: u64 = 216_000;

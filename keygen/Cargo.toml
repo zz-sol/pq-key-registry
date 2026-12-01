@@ -6,15 +6,16 @@ license = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
 
-[features]
-default = []
-# Placeholder: liboqs-backed signature schemes.
-liboqs = []
-
 [dependencies]
+# Signature backends. Pinned exactly: keygen output must never change, since
+# registered roots commit to it.
+fn-dsa = "=0.4.0"
 hkdf = { workspace = true }
+ml-dsa = "=0.1.2"
 pq-key-registry-interface = { workspace = true, features = ["std"] }
 sha2 = { workspace = true }
+rand_core = { version = "0.6", features = ["getrandom"] }
+slh-dsa = "=0.2.0-rc.5"
 zeroize = { workspace = true }
 
 [lints]

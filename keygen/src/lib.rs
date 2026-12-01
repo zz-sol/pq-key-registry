@@ -6,9 +6,9 @@
 //!                         ──leaf_hash──▶ leaf ──▶ Merkle root
 //! ```
 //!
-//! Signature schemes are behind [`backend::SignatureBackend`] so the liboqs
-//! backend can later be swapped for another implementation, provided it
-//! reproduces the same keys from the same seeds.
+//! Signature schemes are behind [`backend::SignatureBackend`]. The default,
+//! [`backend::RustCryptoBackend`], uses pure-Rust crates; another backend
+//! may replace it only if it reproduces the same keys from the same seeds.
 
 pub mod backend;
 pub mod derive;

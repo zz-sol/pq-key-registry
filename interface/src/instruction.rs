@@ -10,40 +10,30 @@ use crate::{
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryInstruction<'a> {
-    /// `[0, root:[u8;32]]`
+    /// `[0, root:[u8;32]]`. Creates the registry and stores a non-zero root.
     ///
     /// Accounts: `[s] wallet`, `[sw] payer`, `[w] registry`, `[] system_program`.
     Create { root: Hash32 },
 
-    /// `[1, new_root:[u8;32]]`. Starts the update timelock.
+    /// `[1, new_root:[u8;32]]`. Replaces the root immediately (non-zero) and
+    /// clears the staged / promoted key.
     ///
     /// Accounts: `[s] wallet`, `[w] registry`.
-    ProposeUpdate { new_root: Hash32 },
+    Update { new_root: Hash32 },
 
-    /// `[2]`. Proposes the zero root (revocation); same timelock as an update.
+    /// `[2]`. Deletes the registry and sends its lamports to `destination`.
     ///
-    /// Accounts: `[s] wallet`, `[w] registry`.
-    Revoke,
+    /// Accounts: `[s] wallet`, `[w] registry`, `[w] destination`.
+    Close,
 
-    /// `[3]`. Drops a pending update or revocation.
-    ///
-    /// Accounts: `[s] wallet`, `[w] registry`.
-    CancelUpdate,
-
-    /// `[4]`. Permissionless: applies a pending update once the timelock has
-    /// elapsed.
-    ///
-    /// Accounts: `[w] registry`.
-    ApplyUpdate,
-
-    /// `[5, offset:u32, bytes...]`. Writes a chunk of the public key to be
+    /// `[3, offset:u32, bytes...]`. Writes a chunk of the public key to be
     /// promoted into the registry account. `offset` must be 0 (new key) or
     /// the current `staged_key_len` (append).
     ///
     /// Accounts: `[s] wallet`, `[sw] payer`, `[w] registry`, `[] system_program`.
     WritePromotedKey { offset: u32, bytes: &'a [u8] },
 
-    /// `[6, scheme_id:u16, key_index:u16, leaf_index:u16,
+    /// `[4, scheme_id:u16, key_index:u16, leaf_index:u16,
     /// proof:[[u8;32];TREE_HEIGHT]]`. Checks that the staged key is the
     /// committed leaf at `leaf_index` and marks it promoted.
     ///
@@ -58,12 +48,10 @@ pub enum RegistryInstruction<'a> {
 
 pub mod tag {
     pub const CREATE: u8 = 0;
-    pub const PROPOSE_UPDATE: u8 = 1;
-    pub const REVOKE: u8 = 2;
-    pub const CANCEL_UPDATE: u8 = 3;
-    pub const APPLY_UPDATE: u8 = 4;
-    pub const WRITE_PROMOTED_KEY: u8 = 5;
-    pub const PROMOTE: u8 = 6;
+    pub const UPDATE: u8 = 1;
+    pub const CLOSE: u8 = 2;
+    pub const WRITE_PROMOTED_KEY: u8 = 3;
+    pub const PROMOTE: u8 = 4;
 }
 
 impl<'a> RegistryInstruction<'a> {
@@ -72,12 +60,10 @@ impl<'a> RegistryInstruction<'a> {
         let h32 = |b: &[u8]| -> Option<Hash32> { b.try_into().ok() };
         Some(match t {
             tag::CREATE => Self::Create { root: h32(rest)? },
-            tag::PROPOSE_UPDATE => Self::ProposeUpdate {
+            tag::UPDATE => Self::Update {
                 new_root: h32(rest)?,
             },
-            tag::REVOKE if rest.is_empty() => Self::Revoke,
-            tag::CANCEL_UPDATE if rest.is_empty() => Self::CancelUpdate,
-            tag::APPLY_UPDATE if rest.is_empty() => Self::ApplyUpdate,
+            tag::CLOSE if rest.is_empty() => Self::Close,
             tag::WRITE_PROMOTED_KEY => {
                 let offset = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?);
                 Self::WritePromotedKey {
@@ -115,13 +101,11 @@ impl<'a> RegistryInstruction<'a> {
                 v.push(tag::CREATE);
                 v.extend_from_slice(root);
             }
-            Self::ProposeUpdate { new_root } => {
-                v.push(tag::PROPOSE_UPDATE);
+            Self::Update { new_root } => {
+                v.push(tag::UPDATE);
                 v.extend_from_slice(new_root);
             }
-            Self::Revoke => v.push(tag::REVOKE),
-            Self::CancelUpdate => v.push(tag::CANCEL_UPDATE),
-            Self::ApplyUpdate => v.push(tag::APPLY_UPDATE),
+            Self::Close => v.push(tag::CLOSE),
             Self::WritePromotedKey { offset, bytes } => {
                 v.push(tag::WRITE_PROMOTED_KEY);
                 v.extend_from_slice(&offset.to_le_bytes());
@@ -154,10 +138,8 @@ mod tests {
     fn roundtrip() {
         let cases = [
             RegistryInstruction::Create { root: [9; 32] },
-            RegistryInstruction::ProposeUpdate { new_root: [8; 32] },
-            RegistryInstruction::Revoke,
-            RegistryInstruction::CancelUpdate,
-            RegistryInstruction::ApplyUpdate,
+            RegistryInstruction::Update { new_root: [8; 32] },
+            RegistryInstruction::Close,
             RegistryInstruction::WritePromotedKey {
                 offset: 512,
                 bytes: &[1, 2, 3],
@@ -177,11 +159,8 @@ mod tests {
 
     #[test]
     fn rejects_trailing_bytes() {
-        assert_eq!(RegistryInstruction::unpack(&[tag::REVOKE, 0]), None);
-        assert_eq!(
-            RegistryInstruction::unpack(&[tag::PROPOSE_UPDATE; 34]),
-            None
-        );
+        assert_eq!(RegistryInstruction::unpack(&[tag::CLOSE, 0]), None);
+        assert_eq!(RegistryInstruction::unpack(&[tag::UPDATE; 34]), None);
         assert_eq!(RegistryInstruction::unpack(&[]), None);
     }
 }

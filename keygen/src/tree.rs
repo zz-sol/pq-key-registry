@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn build_proof_and_self_check() {
         let master = MasterSecret::from_bytes(&[42u8; 64]).unwrap();
-        let set = KeySet::default();
+        let set = KeySet::uniform(&SchemeId::ALL, 64).unwrap();
         let tree = build_tree(&MockBackend, &master, 0, &set).unwrap();
         let root = tree.root();
 
@@ -182,7 +182,7 @@ mod tests {
         // Deprecating Falcon is just a smaller key set: the remaining keys
         // are the same leaves, packed into new positions, under a new root.
         let master = MasterSecret::from_bytes(&[42u8; 64]).unwrap();
-        let full = KeySet::default();
+        let full = KeySet::uniform(&SchemeId::ALL, 64).unwrap();
         let without_falcon = KeySet::new(
             full.entries()
                 .iter()
@@ -200,5 +200,23 @@ mod tests {
         assert_ne!(ia, ib);
         assert_eq!(a.leaf(ia), b.leaf(ib));
         assert!(verify_proof(&b.root(), &b.leaf(ib), ib, &b.proof(ib)));
+    }
+
+    #[test]
+    fn default_key_set_self_checks_with_real_backend() {
+        use crate::backend::RustCryptoBackend;
+        let master = MasterSecret::from_bytes(&[7u8; 32]).unwrap();
+        let set = KeySet::default();
+        let root = checked_root(&RustCryptoBackend, &master, 0, &set).unwrap();
+        assert_eq!(
+            build_tree(&RustCryptoBackend, &master, 0, &set)
+                .unwrap()
+                .root(),
+            root
+        );
+        assert!(matches!(
+            self_check(&RustCryptoBackend, &master, 1, &set, &root),
+            Err(Error::RootMismatch)
+        ));
     }
 }

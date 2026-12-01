@@ -1,11 +1,15 @@
-//! `pq-key-registry` command line tool. Placeholder: commands that need a
-//! signature backend or an RPC connection are not implemented yet.
+//! `pq-key-registry` command line tool. Commands that need an RPC connection
+//! stop after preparing the instruction; sending it is not implemented yet.
 
 use {
-    clap::{Parser, Subcommand},
-    pq_key_registry_interface::{instruction::RegistryInstruction, scheme::SchemeId},
-    pq_key_registry_keygen::{backend::LiboqsBackend, derive::MasterSecret, keyset::KeySet, tree},
-    std::process::ExitCode,
+    clap::{Args, Parser, Subcommand},
+    pq_key_registry_interface::{
+        instruction::RegistryInstruction, merkle::Hash32, scheme::SchemeId,
+    },
+    pq_key_registry_keygen::{
+        backend::RustCryptoBackend, derive::MasterSecret, keyset::KeySet, tree,
+    },
+    std::{process::ExitCode, time::Instant},
 };
 
 #[derive(Parser)]
@@ -15,56 +19,49 @@ struct Cli {
     command: Command,
 }
 
+/// Which keys to derive.
+#[derive(Args)]
+struct KeyArgs {
+    /// Master secret, hex. TODO: read from a file / derive from a BIP39
+    /// mnemonic.
+    #[arg(long)]
+    master_secret: String,
+    #[arg(long, default_value_t = 0)]
+    account_index: u32,
+    /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex
+    /// (e.g. `0x0101=1,0x0301=4`). Defaults to one ML-DSA-44, one
+    /// Falcon-512 and one SLH-DSA-SHA2-128s key. Back up a non-default value
+    /// with the master secret: it is needed to rebuild the root.
+    #[arg(long, default_value_t = KeySet::default())]
+    keys: KeySet,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// List supported signature schemes and their IDs.
     Schemes,
-    /// Self-check every key of an account and print the resulting root.
-    Root {
-        /// Master secret, hex. TODO: read from a file / BIP39 mnemonic prompt.
-        #[arg(long)]
-        master_secret: String,
-        #[arg(long, default_value_t = 0)]
-        account_index: u32,
-        /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex
-        /// (e.g. `0x0101=64,0x0301=16`). Defaults to 64 keys of every scheme.
-        /// The same value is needed to rebuild the root later.
-        #[arg(long, default_value_t = KeySet::default())]
-        keys: KeySet,
-    },
-    /// Offline check: re-derive, sign and verify every key, compare roots.
+    /// Generate a random master secret and print it as hex.
+    NewSecret,
+    /// Self-check every key and print the resulting root.
+    Root(KeyArgs),
+    /// Self-check every key and compare against an expected root.
     SelfCheck {
-        #[arg(long)]
-        master_secret: String,
-        #[arg(long, default_value_t = 0)]
-        account_index: u32,
-        /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex
-        /// (e.g. `0x0101=64,0x0301=16`). Defaults to 64 keys of every scheme.
-        /// The same value is needed to rebuild the root later.
-        #[arg(long, default_value_t = KeySet::default())]
-        keys: KeySet,
+        #[command(flatten)]
+        keys: KeyArgs,
         /// Expected root, hex.
         #[arg(long)]
         root: String,
     },
-    /// Self-check every key, then register the resulting root on chain.
+    /// Self-check every key, then register the resulting root.
     ///
     /// There is deliberately no way to pass a root in: the registered root is
-    /// always the one this command has just rebuilt and self-checked. Sending
-    /// the transaction is not implemented yet.
-    Register {
-        #[arg(long)]
-        master_secret: String,
-        #[arg(long, default_value_t = 0)]
-        account_index: u32,
-        /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex.
-        /// Defaults to 64 keys of every scheme. Back this value up with the
-        /// master secret if it is not the default.
-        #[arg(long, default_value_t = KeySet::default())]
-        keys: KeySet,
-    },
-    /// Propose a root update or revocation. TODO.
-    Update,
+    /// always the one this command has just rebuilt and self-checked.
+    Register(KeyArgs),
+    /// Self-check every key, then replace the registered root with the
+    /// resulting one. Takes no root as input, like `register`.
+    Update(KeyArgs),
+    /// Close the registry and reclaim its rent. TODO.
+    Close,
     /// Stage and promote one key. TODO.
     Promote,
 }
@@ -74,8 +71,26 @@ fn parse_master(hex_str: &str) -> Result<MasterSecret, String> {
     MasterSecret::from_bytes(&bytes).ok_or_else(|| "master secret must be >= 32 bytes".into())
 }
 
+/// The only way this tool produces a root: derive and self-check every key.
+fn checked_root(args: &KeyArgs) -> Result<Hash32, String> {
+    let master = parse_master(&args.master_secret)?;
+    eprintln!("self-checking {} keys ({})...", args.keys.len(), args.keys);
+    let start = Instant::now();
+    let root = tree::checked_root(&RustCryptoBackend, &master, args.account_index, &args.keys)
+        .map_err(|e| format!("self-check failed: {e}"))?;
+    eprintln!("self-check ok ({:.2?})", start.elapsed());
+    Ok(root)
+}
+
+fn print_instruction(root: &Hash32, keys: &KeySet, ix: RegistryInstruction) -> Result<(), String> {
+    println!("root: {}", hex::encode(root));
+    println!("keys: {keys}");
+    println!("instruction data: {}", hex::encode(ix.pack()));
+    // TODO: build and send the transaction.
+    Err("sending the transaction is not implemented yet".into())
+}
+
 fn run(cli: Cli) -> Result<(), String> {
-    let backend = LiboqsBackend;
     match cli.command {
         Command::Schemes => {
             for s in SchemeId::ALL {
@@ -89,53 +104,38 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
-        Command::Root {
-            master_secret,
-            account_index,
-            keys,
-        } => {
-            let master = parse_master(&master_secret)?;
-            let root = tree::checked_root(&backend, &master, account_index, &keys)
-                .map_err(|e| format!("self-check failed: {e}"))?;
-            println!("{}", hex::encode(root));
+        Command::NewSecret => {
+            println!("{}", hex::encode(MasterSecret::generate().as_bytes()));
             Ok(())
         }
-        Command::SelfCheck {
-            master_secret,
-            account_index,
-            keys,
-            root,
-        } => {
-            let master = parse_master(&master_secret)?;
-            let root: [u8; 32] = hex::decode(&root)
+        Command::Root(args) => {
+            println!("{}", hex::encode(checked_root(&args)?));
+            Ok(())
+        }
+        Command::SelfCheck { keys, root } => {
+            let expected: Hash32 = hex::decode(&root)
                 .ok()
                 .and_then(|b| b.try_into().ok())
                 .ok_or("root must be 32 bytes hex")?;
-            tree::self_check(&backend, &master, account_index, &keys, &root)
-                .map_err(|e| e.to_string())?;
+            if checked_root(&keys)? != expected {
+                return Err("rebuilt root does not match expected root".into());
+            }
             println!("ok");
             Ok(())
         }
-        Command::Register {
-            master_secret,
-            account_index,
-            keys,
-        } => {
-            let master = parse_master(&master_secret)?;
-            eprintln!("self-checking {} keys...", keys.len());
-            let root = tree::checked_root(&backend, &master, account_index, &keys)
-                .map_err(|e| format!("self-check failed, not registering: {e}"))?;
-            eprintln!("self-check ok");
-            println!("root: {}", hex::encode(root));
-            println!("keys: {keys}");
-            println!(
-                "create instruction data: {}",
-                hex::encode(RegistryInstruction::Create { root }.pack())
-            );
-            // TODO: build and send the Create transaction.
-            Err("sending the transaction is not implemented yet".into())
+        Command::Register(args) => {
+            let root = checked_root(&args)?;
+            print_instruction(&root, &args.keys, RegistryInstruction::Create { root })
         }
-        Command::Update | Command::Promote => Err("not implemented".into()),
+        Command::Update(args) => {
+            let new_root = checked_root(&args)?;
+            print_instruction(
+                &new_root,
+                &args.keys,
+                RegistryInstruction::Update { new_root },
+            )
+        }
+        Command::Close | Command::Promote => Err("not implemented".into()),
     }
 }
 

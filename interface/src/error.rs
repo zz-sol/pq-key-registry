@@ -11,20 +11,18 @@ pub enum RegistryError {
     AlreadyInitialized = 2,
     /// The registry account is not initialized.
     Uninitialized = 3,
-    /// The registry has been revoked.
-    Revoked = 4,
+    /// The root is the zero root.
+    ZeroRoot = 4,
     /// Unknown signature scheme.
     UnsupportedScheme = 5,
     /// Leaf index outside the key tree.
     LeafIndexOutOfRange = 6,
     /// The Merkle proof does not lead to the stored root.
     InvalidMerkleProof = 7,
-    /// No update is pending.
-    NoPendingUpdate = 8,
-    /// The pending update's timelock has not elapsed.
-    TimelockNotElapsed = 9,
+    /// `WritePromotedKey` offset is neither 0 nor `staged_key_len`.
+    InvalidWriteOffset = 8,
     /// The staged public key has the wrong length for the scheme.
-    InvalidPublicKeyLength = 10,
+    InvalidPublicKeyLength = 9,
 }
 
 impl From<RegistryError> for u32 {

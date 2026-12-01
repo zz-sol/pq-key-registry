@@ -28,12 +28,8 @@ pub fn process_instruction(
         .ok_or(ProgramError::InvalidInstructionData)?;
     match ix {
         RegistryInstruction::Create { root } => process_create(program_id, accounts, &root),
-        RegistryInstruction::ProposeUpdate { new_root } => {
-            process_propose_update(program_id, accounts, &new_root)
-        }
-        RegistryInstruction::Revoke => process_propose_update(program_id, accounts, &[0u8; 32]),
-        RegistryInstruction::CancelUpdate => process_cancel_update(program_id, accounts),
-        RegistryInstruction::ApplyUpdate => process_apply_update(program_id, accounts),
+        RegistryInstruction::Update { new_root } => process_update(program_id, accounts, &new_root),
+        RegistryInstruction::Close => process_close(program_id, accounts),
         RegistryInstruction::WritePromotedKey { offset, bytes } => {
             process_write_promoted_key(program_id, accounts, offset, bytes)
         }
@@ -55,8 +51,9 @@ fn not_implemented() -> ProgramResult {
 /// TODO:
 /// - wallet is signer; registry == PDA([REGISTRY_SEED, wallet]); registry empty
 /// - root != ZERO_ROOT
-/// - CPI system_program::create_account(payer -> registry, HEADER_LEN), assign
-/// - write header: status = Active
+/// - CPI system_program::create_account(payer -> registry, HEADER_LEN,
+///   rent-exempt minimum), assign to this program
+/// - write header: account_version = ACCOUNT_VERSION, bump, wallet, root
 fn process_create(
     _program_id: &Address,
     _accounts: &mut [AccountView],
@@ -66,10 +63,13 @@ fn process_create(
 }
 
 /// TODO:
-/// - wallet is signer and matches header.wallet; status == Active
-/// - pending_root = new_root, pending_effective_slot = now + UPDATE_DELAY_SLOTS
-/// - set FLAG_PENDING_UPDATE (overwrites an earlier pending update)
-fn process_propose_update(
+/// - wallet is signer and matches header.wallet; registry initialized
+/// - new_root != ZERO_ROOT
+/// - root = new_root
+/// - clear staged / promoted key (committed under the old root):
+///   promoted_scheme = 0, staged_key_len = 0, shrink account to HEADER_LEN
+///   and refund the excess lamports to the wallet
+fn process_update(
     _program_id: &Address,
     _accounts: &mut [AccountView],
     _new_root: &[u8; 32],
@@ -77,21 +77,16 @@ fn process_propose_update(
     not_implemented()
 }
 
-/// TODO: wallet signer; clear FLAG_PENDING_UPDATE.
-fn process_cancel_update(_program_id: &Address, _accounts: &mut [AccountView]) -> ProgramResult {
+/// TODO:
+/// - wallet is signer and matches header.wallet; registry initialized
+/// - move all lamports from registry to destination
+/// - zero the data, resize to 0, assign to the system program
+fn process_close(_program_id: &Address, _accounts: &mut [AccountView]) -> ProgramResult {
     not_implemented()
 }
 
 /// TODO:
-/// - FLAG_PENDING_UPDATE set and Clock::slot >= pending_effective_slot
-/// - root = pending_root; ZERO_ROOT => status = Revoked
-/// - clear promoted key (it was committed under the old root)
-fn process_apply_update(_program_id: &Address, _accounts: &mut [AccountView]) -> ProgramResult {
-    not_implemented()
-}
-
-/// TODO:
-/// - wallet signer; status == Active
+/// - wallet signer; registry initialized
 /// - offset == 0 (start a new key) or offset == staged_key_len (append)
 /// - staged_key_len = offset + len; resize account to HEADER_LEN +
 ///   staged_key_len (payer tops up rent)
@@ -106,7 +101,7 @@ fn process_write_promoted_key(
 }
 
 /// TODO:
-/// - wallet signer; status == Active
+/// - wallet signer; registry initialized
 /// - scheme_id is a known SchemeId; staged_key_len == scheme.public_key_len()
 /// - leaf = leaf_hash(scheme, key_index, sha256(staged key))
 /// - verify_proof(root, leaf, leaf_index, proof) (rejects leaf_index >= NUM_LEAVES)

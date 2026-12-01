@@ -30,8 +30,23 @@ pub const MIN_MASTER_SECRET_LEN: usize = 32;
 pub struct MasterSecret(Vec<u8>);
 
 impl MasterSecret {
-    /// Wraps raw secret bytes (e.g. a BIP39 seed). Must be at least
-    /// [`MIN_MASTER_SECRET_LEN`] bytes.
+    /// A fresh 32-byte master secret from the operating system's CSPRNG.
+    ///
+    /// TODO: derive the master secret from the wallet's BIP39 mnemonic on a
+    /// dedicated path instead, so no separate backup is needed.
+    pub fn generate() -> Self {
+        let mut bytes = Zeroizing::new([0u8; MIN_MASTER_SECRET_LEN]);
+        crate::backend::os_random(&mut bytes[..]);
+        Self(bytes.to_vec())
+    }
+
+    /// The raw secret bytes, e.g. to back them up.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Wraps raw secret bytes. Must be at least [`MIN_MASTER_SECRET_LEN`]
+    /// bytes.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         (bytes.len() >= MIN_MASTER_SECRET_LEN).then(|| Self(bytes.to_vec()))
     }

@@ -23,8 +23,8 @@ pub enum SchemeId {
     MlDsa44 = 0x0101,
     MlDsa65 = 0x0102,
     MlDsa87 = 0x0103,
-    // Falcon, round-3 submission as shipped by liboqs. Final FN-DSA (FIPS 206)
-    // will get new IDs (0x0211..).
+    // Falcon, round-3 key format. Final FN-DSA (FIPS 206) will get new IDs
+    // (0x0211..).
     Falcon512 = 0x0201,
     Falcon1024 = 0x0202,
     // SLH-DSA (FIPS 205), "small" parameter sets
@@ -91,11 +91,12 @@ impl SchemeId {
     ///
     /// - ML-DSA: the 32-byte `ξ` of FIPS 204 `ML-DSA.KeyGen_internal`.
     /// - SLH-DSA: `SK.seed || SK.prf || PK.seed`, `3n` bytes (FIPS 205).
-    /// - Falcon: 48-byte SHAKE256 seed (placeholder, see README).
+    /// - Falcon: the 32-byte seed of the `fn-dsa` crate's keygen (no
+    ///   standardized seeded keygen exists; see README).
     pub const fn keygen_seed_len(self) -> usize {
         match self {
             SchemeId::MlDsa44 | SchemeId::MlDsa65 | SchemeId::MlDsa87 => 32,
-            SchemeId::Falcon512 | SchemeId::Falcon1024 => 48,
+            SchemeId::Falcon512 | SchemeId::Falcon1024 => 32,
             SchemeId::SlhDsaSha2_128s | SchemeId::SlhDsaShake128s => 48,
             SchemeId::SlhDsaSha2_192s | SchemeId::SlhDsaShake192s => 72,
             SchemeId::SlhDsaSha2_256s | SchemeId::SlhDsaShake256s => 96,

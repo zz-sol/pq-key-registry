@@ -20,8 +20,14 @@ use {
     std::{fmt, str::FromStr},
 };
 
-/// Keys per scheme in [`KeySet::default`].
-pub const DEFAULT_KEYS_PER_SCHEME: u16 = 64;
+/// The default key set: one key from each family, at NIST level 1-2.
+/// Falcon gives the smallest signatures, ML-DSA is the main FIPS lattice
+/// scheme, and SLH-DSA is the hash-based fallback if lattices fall.
+pub const DEFAULT_KEY_SET: [(SchemeId, u16); 3] = [
+    (SchemeId::MlDsa44, 1),
+    (SchemeId::Falcon512, 1),
+    (SchemeId::SlhDsaSha2_128s, 1),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeySet {
@@ -96,10 +102,9 @@ impl KeySet {
 }
 
 impl Default for KeySet {
-    /// [`DEFAULT_KEYS_PER_SCHEME`] keys of every scheme in [`SchemeId::ALL`].
+    /// [`DEFAULT_KEY_SET`].
     fn default() -> Self {
-        Self::uniform(&SchemeId::ALL, DEFAULT_KEYS_PER_SCHEME)
-            .expect("default key set fits in the tree")
+        Self::new(DEFAULT_KEY_SET).expect("default key set is valid")
     }
 }
 
@@ -176,9 +181,7 @@ mod tests {
     #[test]
     fn default_set() {
         let d = KeySet::default();
-        assert_eq!(
-            d.len(),
-            SchemeId::ALL.len() * DEFAULT_KEYS_PER_SCHEME as usize
-        );
+        assert_eq!(d.len(), 3);
+        assert_eq!(d.to_string(), "0x0101=1,0x0201=1,0x0301=1");
     }
 }
