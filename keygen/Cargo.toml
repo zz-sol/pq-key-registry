@@ -10,9 +10,12 @@ version = { workspace = true }
 # Signature backends. Pinned exactly: keygen output must never change, since
 # registered roots commit to it.
 fn-dsa = "=0.4.0"
+hex = { workspace = true }
 hkdf = { workspace = true }
 ml-dsa = "=0.1.2"
 pq-key-registry-interface = { workspace = true, features = ["std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 rand_core = { version = "0.6", features = ["getrandom"] }
 slh-dsa = "=0.2.0-rc.5"

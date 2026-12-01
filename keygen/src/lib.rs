@@ -12,6 +12,7 @@
 
 pub mod backend;
 pub mod derive;
+pub mod keyfile;
 pub mod keyset;
 pub mod tree;
 
@@ -29,6 +30,8 @@ pub enum Error {
     SelfCheckFailed { scheme: SchemeId, key_index: u16 },
     /// The rebuilt root does not match the expected one.
     RootMismatch,
+    /// A key file is malformed or inconsistent.
+    InvalidKeyFile(String),
 }
 
 impl std::fmt::Display for Error {
@@ -41,6 +44,7 @@ impl std::fmt::Display for Error {
                 write!(f, "self-check failed for {scheme:?} key {key_index}")
             }
             Error::RootMismatch => write!(f, "rebuilt root does not match expected root"),
+            Error::InvalidKeyFile(e) => write!(f, "invalid key file: {e}"),
         }
     }
 }

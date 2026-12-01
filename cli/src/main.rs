@@ -7,9 +7,9 @@ use {
         instruction::RegistryInstruction, merkle::Hash32, scheme::SchemeId,
     },
     pq_key_registry_keygen::{
-        backend::RustCryptoBackend, derive::MasterSecret, keyset::KeySet, tree,
+        backend::RustCryptoBackend, derive::MasterSecret, keyfile::KeyFile, keyset::KeySet, tree,
     },
-    std::{process::ExitCode, time::Instant},
+    std::{fs, io::Write, path::PathBuf, process::ExitCode, time::Instant},
 };
 
 #[derive(Parser)]
@@ -34,6 +34,10 @@ struct KeyArgs {
     /// with the master secret: it is needed to rebuild the root.
     #[arg(long, default_value_t = KeySet::default())]
     keys: KeySet,
+    /// Write every public key and its Merkle path to this JSON file (no
+    /// secrets). Refuses to overwrite an existing file.
+    #[arg(long)]
+    key_file: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -62,8 +66,12 @@ enum Command {
     Update(KeyArgs),
     /// Close the registry and reclaim its rent. TODO.
     Close,
-    /// Stage and promote one key. TODO.
-    Promote,
+    /// Check a key file offline: every leaf and Merkle proof against its
+    /// root. Needs no secret.
+    CheckKeyFile {
+        /// Path to the key file.
+        path: PathBuf,
+    },
 }
 
 fn parse_master(hex_str: &str) -> Result<MasterSecret, String> {
@@ -72,14 +80,21 @@ fn parse_master(hex_str: &str) -> Result<MasterSecret, String> {
 }
 
 /// The only way this tool produces a root: derive and self-check every key.
+/// Also writes the key file if one was requested.
 fn checked_root(args: &KeyArgs) -> Result<Hash32, String> {
     let master = parse_master(&args.master_secret)?;
     eprintln!("self-checking {} keys ({})...", args.keys.len(), args.keys);
     let start = Instant::now();
-    let root = tree::checked_root(&RustCryptoBackend, &master, args.account_index, &args.keys)
+    let c = tree::checked_commitment(&RustCryptoBackend, &master, args.account_index, &args.keys)
         .map_err(|e| format!("self-check failed: {e}"))?;
     eprintln!("self-check ok ({:.2?})", start.elapsed());
-    Ok(root)
+    if let Some(path) = &args.key_file {
+        let mut f = fs::File::create_new(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        f.write_all(KeyFile::from_commitment(&c).to_json().as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        eprintln!("wrote key file {}", path.display());
+    }
+    Ok(c.root())
 }
 
 fn print_instruction(root: &Hash32, keys: &KeySet, ix: RegistryInstruction) -> Result<(), String> {
@@ -135,7 +150,13 @@ fn run(cli: Cli) -> Result<(), String> {
                 RegistryInstruction::Update { new_root },
             )
         }
-        Command::Close | Command::Promote => Err("not implemented".into()),
+        Command::CheckKeyFile { path } => {
+            let json = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let f = KeyFile::from_json(&json).map_err(|e| e.to_string())?;
+            println!("ok: {} keys ({}), root {}", f.keys.len(), f.key_set, f.root);
+            Ok(())
+        }
+        Command::Close => Err("not implemented".into()),
     }
 }
 

@@ -13,16 +13,6 @@ pub enum RegistryError {
     Uninitialized = 3,
     /// The root is the zero root.
     ZeroRoot = 4,
-    /// Unknown signature scheme.
-    UnsupportedScheme = 5,
-    /// Leaf index outside the key tree.
-    LeafIndexOutOfRange = 6,
-    /// The Merkle proof does not lead to the stored root.
-    InvalidMerkleProof = 7,
-    /// `WritePromotedKey` offset is neither 0 nor `staged_key_len`.
-    InvalidWriteOffset = 8,
-    /// The staged public key has the wrong length for the scheme.
-    InvalidPublicKeyLength = 9,
 }
 
 impl From<RegistryError> for u32 {

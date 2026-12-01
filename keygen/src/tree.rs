@@ -4,7 +4,7 @@ use {
     crate::{backend::SignatureBackend, derive::MasterSecret, keyset::KeySet, Error},
     pq_key_registry_interface::{
         merkle::{leaf_hash, node_hash, public_key_hash, Hash32, MerkleProof, EMPTY_LEAF},
-        scheme::{NUM_LEAVES, TREE_HEIGHT},
+        scheme::{SchemeId, NUM_LEAVES, TREE_HEIGHT},
     },
 };
 
@@ -68,16 +68,39 @@ pub fn build_tree(
     Ok(KeyTree::from_leaves(leaves))
 }
 
+/// One committed public key and where it sits in the tree.
+pub struct CommittedKey {
+    pub scheme: SchemeId,
+    pub key_index: u16,
+    pub leaf_index: usize,
+    pub public_key: Vec<u8>,
+}
+
+/// The output of [`checked_commitment`]: the tree and every committed key.
+pub struct Commitment {
+    pub account_index: u32,
+    pub key_set: KeySet,
+    pub tree: KeyTree,
+    pub keys: Vec<CommittedKey>,
+}
+
+impl Commitment {
+    pub fn root(&self) -> Hash32 {
+        self.tree.root()
+    }
+}
+
 /// Re-derives every key in `key_set`, checks its public-key length, signs
-/// and verifies [`SELF_CHECK_MESSAGE`] with it, and returns the root of the
-/// resulting tree. Only a root returned by this function may be registered.
-pub fn checked_root(
+/// and verifies [`SELF_CHECK_MESSAGE`] with it, and returns the resulting
+/// tree and public keys. Only a root obtained this way may be registered.
+pub fn checked_commitment(
     backend: &impl SignatureBackend,
     master: &MasterSecret,
     account_index: u32,
     key_set: &KeySet,
-) -> Result<Hash32, Error> {
+) -> Result<Commitment, Error> {
     let mut leaves = vec![EMPTY_LEAF; NUM_LEAVES];
+    let mut keys = Vec::with_capacity(key_set.len());
     for (i, scheme, k) in key_set.leaves() {
         let seed = master.keygen_seed(account_index, scheme, k);
         let kp = backend.keypair_from_seed(scheme, &seed)?;
@@ -95,8 +118,29 @@ pub fn checked_root(
             });
         }
         leaves[i] = leaf_hash(scheme, k, &public_key_hash(&kp.public_key));
+        keys.push(CommittedKey {
+            scheme,
+            key_index: k,
+            leaf_index: i,
+            public_key: kp.public_key,
+        });
     }
-    Ok(KeyTree::from_leaves(leaves).root())
+    Ok(Commitment {
+        account_index,
+        key_set: key_set.clone(),
+        tree: KeyTree::from_leaves(leaves),
+        keys,
+    })
+}
+
+/// [`checked_commitment`], returning only the root.
+pub fn checked_root(
+    backend: &impl SignatureBackend,
+    master: &MasterSecret,
+    account_index: u32,
+    key_set: &KeySet,
+) -> Result<Hash32, Error> {
+    Ok(checked_commitment(backend, master, account_index, key_set)?.root())
 }
 
 /// Offline check that `master` controls `expected_root`: runs
@@ -119,7 +163,7 @@ mod tests {
     use {
         super::*,
         crate::backend::KeyPair,
-        pq_key_registry_interface::{merkle::verify_proof, scheme::SchemeId},
+        pq_key_registry_interface::merkle::verify_proof,
         sha2::{Digest, Sha256},
         zeroize::Zeroizing,
     };
@@ -218,5 +262,37 @@ mod tests {
             self_check(&RustCryptoBackend, &master, 1, &set, &root),
             Err(Error::RootMismatch)
         ));
+    }
+
+    #[test]
+    fn key_file_roundtrip_and_tamper_detection() {
+        use crate::keyfile::KeyFile;
+        let master = MasterSecret::from_bytes(&[3u8; 32]).unwrap();
+        let set: KeySet = "0x0101=2,0x0201=1,0x0301=3".parse().unwrap();
+        let c = checked_commitment(&MockBackend, &master, 4, &set).unwrap();
+        let file = KeyFile::from_commitment(&c);
+        let parsed = KeyFile::from_json(&file.to_json()).unwrap();
+        assert_eq!(parsed, file);
+        assert_eq!(parsed.root().unwrap(), c.root());
+        let e = parsed.entry(SchemeId::SlhDsaSha2_128s, 2).unwrap();
+        assert_eq!(e.leaf_index, 5);
+
+        let mut t = file.clone();
+        let flipped = if t.keys[1].public_key.starts_with("00") {
+            "01"
+        } else {
+            "00"
+        };
+        t.keys[1].public_key.replace_range(0..2, flipped);
+        assert!(t.verify().is_err());
+        let mut t = file.clone();
+        t.keys[0].proof[3] = hex::encode([0u8; 32]);
+        assert!(t.verify().is_err());
+        let mut t = file.clone();
+        t.keys.swap(0, 1);
+        assert!(t.verify().is_err());
+        let mut t = file;
+        t.keys.pop();
+        assert!(t.verify().is_err());
     }
 }
