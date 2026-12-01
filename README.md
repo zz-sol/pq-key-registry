@@ -7,8 +7,16 @@ keys.
 > **Status:** demo. The interface (scheme IDs, Merkle format, account and
 > instruction layouts), key derivation (including from a BIP39 mnemonic), the
 > pure-Rust signature backend with its known-answer tests, the offline
-> self-check and the on-chain `Create`, `Update` and `Close` handlers are
-> implemented and tested. Sending transactions from the CLI is a placeholder.
+> self-check, the on-chain `Create`, `Update` and `Close` handlers and the
+> CLI that sends them are implemented and tested.
+
+> [!WARNING]
+> **Experimental cryptography.** The PQ signature implementations come from
+> RustCrypto (`ml-dsa`, `slh-dsa`) and `fn-dsa`. They are pre-1.0 or
+> pre-release, unaudited, and used here for experimentation only. TODO:
+> implement our own Falcon (FN-DSA-R3) and replace every RustCrypto PQ
+> dependency. Any replacement must pass the known-answer tests in
+> [`keygen/kat/`](keygen/kat) unchanged, so existing roots stay valid.
 
 > [!WARNING]
 > **Demo only: secrets on the command line.** The CLI takes the mnemonic, the
@@ -32,8 +40,10 @@ keys.
    the wallet's registered root, with its Merkle proof, and treat the wallet
    as having signed.
 
-There is no feature gate and no on-chain cutoff. The halt is the cutoff: the
-registry state at the restart slot is what the patched validators trust.
+There is no feature gate and no on-chain cutoff. At the halt, the cluster
+restores the registry from a snapshot taken at the last slot that is still
+considered secure, before ed25519 forgeries are possible. That snapshot is
+what the patched validators trust (see [Lifecycle](#lifecycle)).
 
 The registry program on its own cannot move funds. A wallet is a System
 Program account, and every program (System, Token, Stake, ...) decides
@@ -48,7 +58,7 @@ it reads.
 | `pq-key-registry-interface` | [`interface/`](interface) | `no_std`, SBF-safe. Scheme IDs, Merkle hashing, account layout, instruction encoding. Shared with the program, the client and, later, the runtime. |
 | `pq-key-registry-program` | [`program/`](program) | On-chain program (pinocchio): `Create`, `Update`, `Close`. |
 | `pq-key-registry-keygen` | [`keygen/`](keygen) | Off-chain: BIP39 mnemonic → master secret → per-key seeds → key pairs → Merkle tree over a key set; offline self-check; key file; known-answer tests (`kat`). Signature schemes go through a `SignatureBackend` trait, implemented with pure-Rust crates (RustCrypto `ml-dsa`, `slh-dsa`; `fn-dsa`). |
-| `pq-key-registry-cli` | [`cli/`](cli) | `pq-key-registry` binary: `schemes`, `new-secret`, `kat`, `root`, `self-check`, `register` and `update` (self-check done, sending the transaction is a placeholder), `check-key-file`, and a placeholder for `close`. |
+| `pq-key-registry-cli` | [`cli/`](cli) | `pq-key-registry` binary: `schemes`, `new-secret`, `kat`, `root`, `self-check`, `check-key-file` (offline); `register`, `update`, `close` and `status` (on chain). |
 
 ```sh
 cargo build-sbf --manifest-path program/Cargo.toml  # the program tests run this .so
@@ -57,6 +67,27 @@ cargo test --workspace --release   # includes the known-answer tests
 
 `rust-toolchain.toml` pins rustc 1.98.1, which the program tests' harness
 (mollusk-svm 0.18, Agave 4.4) needs. `cargo build-sbf` uses its own toolchain.
+
+## Usage
+
+```sh
+M="word1 word2 ... word24"            # the wallet's BIP39 mnemonic (demo only, see above)
+pq-key-registry register --mnemonic "$M" --program-id <ID> -u devnet --key-file keys.json
+pq-key-registry status   --wallet <ADDRESS> --key-file keys.json --program-id <ID> -u devnet
+pq-key-registry update   --mnemonic "$M" --keys 0x0101=2,0x0201=2 --program-id <ID> -u devnet
+pq-key-registry close    --mnemonic "$M" --program-id <ID> -u devnet
+```
+
+- The wallet that signs is derived from the same mnemonic and
+  `--account-index` (`m/44'/501'/<index>'/0'`), so a key tree is always
+  registered for its own wallet. `--keypair <file>` uses a `solana-keygen`
+  keypair file instead; it is required with `--master-secret`.
+- `--fee-payer <file>` pays the fees and the rent deposit instead of the wallet.
+- `--program-id` is required until a real program ID is set in the interface
+  crate.
+- `status` needs no secret. With `--key-file` or `--root` it fails unless the
+  registered root matches, so a wallet can confirm what is on chain before
+  Q-day.
 
 ## Protocol
 
@@ -331,15 +362,22 @@ Create ──▶ Registered ──Update──▶ Registered (new root)
                └──Close──▶ (no account, rent refunded)
 
 ────────────── Q-day: halt, patch validators, restart ──────────────
+  Registry state reverted to the snapshot at the last secure slot.
   ed25519 no longer trusted.
   Patched validators accept a PQ signature from any key in the registered root.
 ```
 
-v1 has no timelock: `Update` and `Close` take effect immediately. The
-trade-off: once attackers can forge ed25519 signatures, they can also replace
-or delete a wallet's root, and only the cluster halt stops them. A later
-version could add a delay before updates take effect, so that owners can
-cancel forged ones.
+There is no timelock: `Update` and `Close` take effect immediately. Once
+attackers can forge ed25519 signatures, they can replace or delete a wallet's
+root, but that does not survive the restart: the cluster reverts every
+registry account to a snapshot taken at the last slot considered secure,
+before such forgeries were possible, and the patched validators trust that
+snapshot. Consequences:
+
+- Choosing the snapshot slot is a decision made at the halt, outside this
+  program.
+- Legitimate `Create`, `Update` and `Close` after the snapshot slot are
+  discarded too. A wallet keeps the root it had at the snapshot.
 
 ### After the restart (future work, in the validator patch)
 
@@ -361,7 +399,8 @@ cancel forged ones.
 
 ## TODO
 
-- CLI: build and send transactions for `register`, `update` and `close`.
+- Our own Falcon (FN-DSA-R3) implementation, and replace every RustCrypto
+  PQ dependency (see the warning at the top).
 - Production secret handling: read the mnemonic and passphrase from a file,
   stdin or a prompt instead of argv, and zeroize every copy.
 - A real program ID (`PROGRAM_ID` is all zeros).
