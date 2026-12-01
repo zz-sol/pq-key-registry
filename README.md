@@ -27,6 +27,32 @@ keys.
 > with a wallet that holds real funds. Before production, read secrets from a
 > file, stdin or a prompt, and zeroize them.
 
+## Quickstart
+
+With the Solana CLI installed (`solana`, `solana-test-validator`,
+`cargo build-sbf`):
+
+```sh
+scripts/demo.sh
+```
+
+It builds the program and the CLI, starts a local validator with the program
+deployed at the ID of `target/deploy/pq_key_registry_program-keypair.json`,
+funds a fee payer, and then, for the wallet of a public BIP39 test mnemonic:
+
+1. `register`: derives and self-checks the default key set, writes a key
+   file, and registers its root.
+2. `status --key-file`: confirms, with no secret, that the registered root
+   matches the key file.
+3. `update`: rotates to a different key set, then checks it with `status`
+   and `check-key-file`.
+4. `close`: deletes the registry and refunds the rent deposit; `status` then
+   shows no registered root.
+
+Each command is printed before it runs. The key files and the validator log
+stay in the work directory printed at the end. Set `RPC_PORT` to use another
+port, or `KEEP=1` to leave the validator running.
+
 ## Overview
 
 1. **Off-chain:** the user derives up to 1024 PQ key pairs from one master
