@@ -11,7 +11,7 @@
 //! - [`state`]: the registry account layout.
 //! - [`instruction`]: instruction encoding and, with `std`, builders.
 //!
-//! See the repository README for the full protocol.
+//! See `docs/PROTOCOL.md` in the repository for the full protocol.
 
 pub mod error;
 pub mod instruction;

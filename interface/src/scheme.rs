@@ -27,8 +27,8 @@ pub enum SchemeId {
     MlDsa87 = 0x0103,
     // FN-DSA-R3: Falcon exactly as the `fn-dsa` 0.4.0 crate implements it:
     // its seeded keygen, round-3 key and signature encodings, and its own
-    // message hashing (not round-3 compatible). See the README. If final FIPS 206 FN-DSA differs, it
-    // gets new IDs (0x0211..).
+    // message hashing (not round-3 compatible). See docs/PROTOCOL.md. If
+    // final FIPS 206 FN-DSA differs, it gets new IDs (0x0211..).
     FnDsaR3_512 = 0x0201,
     FnDsaR3_1024 = 0x0202,
     // SLH-DSA (FIPS 205), "small" parameter sets
@@ -113,7 +113,7 @@ impl SchemeId {
     /// - ML-DSA: the 32-byte `ξ` of FIPS 204 `ML-DSA.KeyGen_internal`.
     /// - SLH-DSA: `SK.seed || SK.prf || PK.seed`, `3n` bytes (FIPS 205).
     /// - FN-DSA-R3: the 32-byte seed of `fn-dsa` 0.4.0's keygen (no
-    ///   standardized seeded keygen exists; see README).
+    ///   standardized seeded keygen exists; see docs/PROTOCOL.md).
     pub const fn keygen_seed_len(self) -> usize {
         match self {
             SchemeId::MlDsa44 | SchemeId::MlDsa65 | SchemeId::MlDsa87 => 32,

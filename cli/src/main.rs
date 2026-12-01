@@ -36,7 +36,7 @@ struct Cli {
 #[derive(Args)]
 struct MnemonicArgs {
     /// The wallet's BIP39 mnemonic (English). Both the wallet keypair and the
-    /// PQ master secret are derived from its BIP39 seed (see README). DEMO
+    /// PQ master secret are derived from its BIP39 seed (see docs/PROTOCOL.md). DEMO
     /// ONLY: leaks via argv.
     #[arg(long)]
     mnemonic: Option<String>,

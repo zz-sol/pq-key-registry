@@ -1,5 +1,5 @@
 //! Instruction encoding: a one-byte discriminator followed by fixed-layout
-//! little-endian fields. See the README for the account lists.
+//! little-endian fields. See `docs/PROTOCOL.md` for the account lists.
 //!
 //! With the `std` feature, [`create`], [`update`] and [`close`] build the
 //! complete instructions, with the account lists the program expects.

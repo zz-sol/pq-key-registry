@@ -3,7 +3,7 @@
 //! PQ key registry program.
 //!
 //! Binds a wallet address to a Merkle root committing to post-quantum public
-//! keys. See the repository README for the protocol.
+//! keys. See `docs/PROTOCOL.md` in the repository for the protocol.
 //!
 //! The program never sees public keys or Merkle proofs: it only stores the
 //! root. Proofs are checked by the patched runtime after Q-day.
