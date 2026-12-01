@@ -19,8 +19,42 @@ pub enum RegistryError {
     InvalidDestination = 6,
 }
 
+impl RegistryError {
+    pub const ALL: [RegistryError; 7] = [
+        RegistryError::NotImplemented,
+        RegistryError::InvalidRegistryAddress,
+        RegistryError::AlreadyInitialized,
+        RegistryError::Uninitialized,
+        RegistryError::ZeroRoot,
+        RegistryError::WalletMismatch,
+        RegistryError::InvalidDestination,
+    ];
+
+    /// The error for a `ProgramError::Custom` code, if it is one of ours.
+    pub fn from_u32(code: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| *e as u32 == code)
+    }
+}
+
 impl From<RegistryError> for u32 {
     fn from(e: RegistryError) -> Self {
         e as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_roundtrip() {
+        for (i, e) in RegistryError::ALL.into_iter().enumerate() {
+            assert_eq!(e as u32, i as u32);
+            assert_eq!(RegistryError::from_u32(e as u32), Some(e));
+        }
+        assert_eq!(
+            RegistryError::from_u32(RegistryError::ALL.len() as u32),
+            None
+        );
     }
 }

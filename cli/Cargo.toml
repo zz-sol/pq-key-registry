@@ -11,10 +11,23 @@ name = "pq-key-registry"
 path = "src/main.rs"
 
 [dependencies]
+bip39 = { workspace = true }
 clap = { workspace = true }
 hex = { workspace = true }
 pq-key-registry-interface = { workspace = true, features = ["std"] }
 pq-key-registry-keygen = { workspace = true }
+solana-commitment-config = "3"
+solana-derivation-path = "3"
+solana-instruction-error = "3"
+solana-instruction = "4"
+solana-keypair = { version = "4", features = ["seed-derivable"] }
+solana-pubkey = { version = "4", features = ["curve25519"] }
+solana-rpc-client = "4"
+solana-rpc-client-api = "4"
+solana-signer = "4"
+solana-transaction = "5.1"
+solana-transaction-error = "4"
+zeroize = { workspace = true }
 
 [lints]
 workspace = true

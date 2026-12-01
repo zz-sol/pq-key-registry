@@ -31,7 +31,12 @@ pub trait SignatureBackend {
 }
 
 /// Pure-Rust backend: RustCrypto `ml-dsa` and `slh-dsa`, and `fn-dsa` for
-/// FN-DSA-R3. Crate versions are pinned exactly in `Cargo.toml`, and
+/// FN-DSA-R3.
+///
+/// EXPERIMENTAL: these crates are pre-1.0 or pre-release and unaudited.
+/// TODO: implement our own Falcon (FN-DSA-R3) and replace every RustCrypto PQ
+/// dependency with a backend that passes [`crate::kat::check_all`] unchanged.
+/// Crate versions are pinned exactly in `Cargo.toml`, and
 /// [`crate::kat::check`] pins their output.
 ///
 /// - ML-DSA: `KeyGen_internal(ξ)` (FIPS 204). The secret key is `ξ`.

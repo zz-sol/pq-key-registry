@@ -9,7 +9,9 @@ version = { workspace = true }
 [dependencies]
 bip39 = { workspace = true }
 # Signature backends. Pinned exactly: keygen output must never change, since
-# registered roots commit to it.
+# registered roots commit to it. EXPERIMENTAL: pre-1.0 / pre-release and
+# unaudited. TODO: replace with our own implementations (Falcon first); a
+# replacement must pass `kat::check_all` unchanged.
 fn-dsa = "=0.4.0"
 hex = { workspace = true }
 hkdf = { workspace = true }

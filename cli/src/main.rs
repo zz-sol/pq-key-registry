@@ -1,20 +1,22 @@
-//! `pq-key-registry` command line tool. Commands that need an RPC connection
-//! stop after preparing the instruction; sending it is not implemented yet.
+//! `pq-key-registry` command line tool.
 //!
 //! DEMO ONLY: secrets (`--mnemonic`, `--bip39-passphrase`, `--master-secret`)
 //! are passed as command-line arguments, which leak into shell history and the
 //! process list. A production tool must read them from a file, stdin or a
 //! prompt, and zeroize every copy.
 
+mod chain;
+
 use {
+    chain::{Client, NetArgs, SignerArgs},
     clap::{Args, Parser, Subcommand},
-    pq_key_registry_interface::{
-        instruction::RegistryInstruction, merkle::Hash32, scheme::SchemeId,
-    },
+    pq_key_registry_interface::{merkle::Hash32, scheme::SchemeId},
     pq_key_registry_keygen::{
         backend::RustCryptoBackend, derive::MasterSecret, kat, keyfile::KeyFile, keyset::KeySet,
         tree,
     },
+    solana_pubkey::Pubkey,
+    solana_signer::Signer,
     std::{fs, io::Write, path::PathBuf, process::ExitCode, time::Instant},
 };
 
@@ -58,7 +60,7 @@ struct KeyArgs {
     account_index: u32,
     /// Keys to commit: comma-separated `scheme_id=count`, IDs in hex
     /// (e.g. `0x0101=1,0x0301=4`). Defaults to one ML-DSA-44, one
-    /// Falcon-512 and one SLH-DSA-SHA2-128s key. Back up a non-default value
+    /// FN-DSA-R3-512 and one SLH-DSA-SHA2-128s key. Back up a non-default value
     /// with the master secret: it is needed to rebuild the root.
     #[arg(long, default_value_t = KeySet::default())]
     keys: KeySet,
@@ -66,6 +68,27 @@ struct KeyArgs {
     /// secrets). Refuses to overwrite an existing file.
     #[arg(long)]
     key_file: Option<PathBuf>,
+}
+
+/// Arguments of `register` and `update`.
+#[derive(Args)]
+struct SendArgs {
+    #[command(flatten)]
+    keys: KeyArgs,
+    #[command(flatten)]
+    net: NetArgs,
+    #[command(flatten)]
+    signer: SignerArgs,
+}
+
+impl SendArgs {
+    fn wallet(&self) -> Result<solana_keypair::Keypair, String> {
+        self.signer.wallet(
+            self.keys.secret.mnemonic.as_deref(),
+            self.keys.bip39_passphrase.as_deref(),
+            self.keys.account_index,
+        )
+    }
 }
 
 #[derive(Subcommand)]
@@ -87,16 +110,51 @@ enum Command {
         #[arg(long)]
         root: String,
     },
-    /// Self-check every key, then register the resulting root.
+    /// Self-check every key, then register the resulting root for the
+    /// wallet.
     ///
     /// There is deliberately no way to pass a root in: the registered root is
     /// always the one this command has just rebuilt and self-checked.
-    Register(KeyArgs),
-    /// Self-check every key, then replace the registered root with the
-    /// resulting one. Takes no root as input, like `register`.
-    Update(KeyArgs),
-    /// Close the registry and reclaim its rent. TODO.
-    Close,
+    Register(SendArgs),
+    /// Self-check every key, then replace the wallet's registered root with
+    /// the resulting one. Takes no root as input, like `register`.
+    Update(SendArgs),
+    /// Delete the wallet's registry and reclaim its rent deposit. The wallet
+    /// then has no registered root.
+    Close {
+        #[command(flatten)]
+        net: NetArgs,
+        #[command(flatten)]
+        signer: SignerArgs,
+        /// Derive the wallet from this BIP39 mnemonic (instead of
+        /// `--keypair`). DEMO ONLY: leaks via argv.
+        #[arg(long)]
+        mnemonic: Option<String>,
+        /// BIP39 passphrase, with `--mnemonic`. DEMO ONLY: leaks via argv.
+        #[arg(long, requires = "mnemonic")]
+        bip39_passphrase: Option<String>,
+        /// Wallet path index, with `--mnemonic`: `m/44'/501'/<index>'/0'`.
+        #[arg(long, default_value_t = 0)]
+        account_index: u32,
+        /// Where the rent deposit goes. Default: the wallet.
+        #[arg(long)]
+        destination: Option<Pubkey>,
+    },
+    /// Show a wallet's registered root. Needs no secret. With `--key-file`
+    /// or `--root`, fails unless the registered root matches.
+    Status {
+        #[command(flatten)]
+        net: NetArgs,
+        /// Wallet address.
+        #[arg(long)]
+        wallet: Pubkey,
+        /// Key file to compare against (it is verified first).
+        #[arg(long)]
+        key_file: Option<PathBuf>,
+        /// Root to compare against, hex (e.g. from `root`).
+        #[arg(long)]
+        root: Option<String>,
+    },
     /// Check a key file offline: every leaf and Merkle proof against its
     /// root. Needs no secret.
     CheckKeyFile {
@@ -143,12 +201,60 @@ fn checked_root(args: &KeyArgs) -> Result<Hash32, String> {
     Ok(c.root())
 }
 
-fn print_instruction(root: &Hash32, keys: &KeySet, ix: RegistryInstruction) -> Result<(), String> {
-    println!("root: {}", hex::encode(root));
-    println!("keys: {keys}");
-    println!("instruction data: {}", hex::encode(ix.pack()));
-    // TODO: build and send the transaction.
-    Err("sending the transaction is not implemented yet".into())
+fn parse_root(hex_str: &str) -> Result<Hash32, String> {
+    hex::decode(hex_str)
+        .ok()
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| "root must be 32 bytes hex".into())
+}
+
+fn read_key_file(path: &PathBuf) -> Result<KeyFile, String> {
+    let json = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    KeyFile::from_json(&json).map_err(|e| e.to_string())
+}
+
+fn register(args: SendArgs) -> Result<(), String> {
+    let wallet = args.wallet()?;
+    let payer = args.signer.fee_payer()?;
+    let client = Client::new(&args.net)?;
+    let address = wallet.pubkey();
+    println!("wallet:   {address}");
+    println!("registry: {}", client.registry_address(&address));
+    if let Some(reg) = client.fetch(&address)? {
+        return Err(format!(
+            "already registered (root {}); use `update`",
+            hex::encode(reg.root)
+        ));
+    }
+    let root = checked_root(&args.keys)?;
+    println!("root:     {}", hex::encode(root));
+    println!("keys:     {}", args.keys.keys);
+    let sig = client.create(&wallet, payer.as_ref(), root)?;
+    println!("registered: {sig}");
+    Ok(())
+}
+
+fn update(args: SendArgs) -> Result<(), String> {
+    let wallet = args.wallet()?;
+    let payer = args.signer.fee_payer()?;
+    let client = Client::new(&args.net)?;
+    let address = wallet.pubkey();
+    println!("wallet:   {address}");
+    println!("registry: {}", client.registry_address(&address));
+    let current = client
+        .fetch(&address)?
+        .ok_or("not registered; use `register`")?;
+    let root = checked_root(&args.keys)?;
+    println!("old root: {}", hex::encode(current.root));
+    println!("new root: {}", hex::encode(root));
+    println!("keys:     {}", args.keys.keys);
+    if root == current.root {
+        println!("already registered; nothing to send");
+        return Ok(());
+    }
+    let sig = client.update(&wallet, payer.as_ref(), root)?;
+    println!("updated: {sig}");
+    Ok(())
 }
 
 fn run(cli: Cli) -> Result<(), String> {
@@ -179,35 +285,76 @@ fn run(cli: Cli) -> Result<(), String> {
             Ok(())
         }
         Command::SelfCheck { keys, root } => {
-            let expected: Hash32 = hex::decode(&root)
-                .ok()
-                .and_then(|b| b.try_into().ok())
-                .ok_or("root must be 32 bytes hex")?;
+            let expected = parse_root(&root)?;
             if checked_root(&keys)? != expected {
                 return Err("rebuilt root does not match expected root".into());
             }
             println!("ok");
             Ok(())
         }
-        Command::Register(args) => {
-            let root = checked_root(&args)?;
-            print_instruction(&root, &args.keys, RegistryInstruction::Create { root })
+        Command::Register(args) => register(args),
+        Command::Update(args) => update(args),
+        Command::Close {
+            net,
+            signer,
+            mnemonic,
+            bip39_passphrase,
+            account_index,
+            destination,
+        } => {
+            let wallet = signer.wallet(
+                mnemonic.as_deref(),
+                bip39_passphrase.as_deref(),
+                account_index,
+            )?;
+            let payer = signer.fee_payer()?;
+            let client = Client::new(&net)?;
+            let address = wallet.pubkey();
+            println!("wallet:   {address}");
+            println!("registry: {}", client.registry_address(&address));
+            client.fetch(&address)?.ok_or("not registered")?;
+            let destination = destination.unwrap_or(address);
+            let sig = client.close(&wallet, payer.as_ref(), &destination)?;
+            println!("closed, deposit sent to {destination}: {sig}");
+            Ok(())
         }
-        Command::Update(args) => {
-            let new_root = checked_root(&args)?;
-            print_instruction(
-                &new_root,
-                &args.keys,
-                RegistryInstruction::Update { new_root },
-            )
+        Command::Status {
+            net,
+            wallet,
+            key_file,
+            root,
+        } => {
+            let client = Client::new(&net)?;
+            println!("wallet:   {wallet}");
+            println!("registry: {}", client.registry_address(&wallet));
+            let registered = client.fetch(&wallet)?.map(|r| r.root);
+            match registered {
+                Some(r) => println!("root:     {}", hex::encode(r)),
+                None => println!("root:     (not registered)"),
+            }
+            let mut expected = Vec::new();
+            if let Some(path) = &key_file {
+                expected.push((
+                    format!("key file {}", path.display()),
+                    read_key_file(path)?.root().map_err(|e| e.to_string())?,
+                ));
+            }
+            if let Some(hex_str) = &root {
+                expected.push(("--root".to_string(), parse_root(hex_str)?));
+            }
+            for (what, want) in expected {
+                if registered != Some(want) {
+                    return Err(format!("registered root does not match {what}"));
+                }
+                println!("matches {what}");
+            }
+            Ok(())
         }
         Command::CheckKeyFile { path } => {
-            let json = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let f = KeyFile::from_json(&json).map_err(|e| e.to_string())?;
+            let f = read_key_file(&path)?;
             println!("ok: {} keys ({}), root {}", f.keys.len(), f.key_set, f.root);
             Ok(())
         }
-        Command::Close => Err("not implemented".into()),
     }
 }
 
