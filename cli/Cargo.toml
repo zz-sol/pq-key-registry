@@ -1,0 +1,20 @@
+[package]
+name = "pq-key-registry-cli"
+description = "Command line tool for the PQ key registry"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+
+[[bin]]
+name = "pq-key-registry"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+hex = { workspace = true }
+pq-key-registry-interface = { workspace = true, features = ["std"] }
+pq-key-registry-keygen = { workspace = true }
+
+[lints]
+workspace = true

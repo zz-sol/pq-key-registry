@@ -1,0 +1,21 @@
+[package]
+name = "pq-key-registry-keygen"
+description = "Off-chain derivation of post-quantum keys from a master secret and construction of the registry Merkle tree"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+
+[features]
+default = []
+# Placeholder: liboqs-backed signature schemes.
+liboqs = []
+
+[dependencies]
+hkdf = { workspace = true }
+pq-key-registry-interface = { workspace = true, features = ["std"] }
+sha2 = { workspace = true }
+zeroize = { workspace = true }
+
+[lints]
+workspace = true

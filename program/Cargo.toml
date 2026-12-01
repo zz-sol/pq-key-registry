@@ -1,0 +1,17 @@
+[package]
+name = "pq-key-registry-program"
+description = "On-chain registry binding a wallet address to a post-quantum key commitment"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pinocchio = { workspace = true }
+pq-key-registry-interface = { workspace = true }
+
+[lints]
+workspace = true

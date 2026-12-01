@@ -1,0 +1,19 @@
+[package]
+name = "pq-key-registry-interface"
+description = "Types, Merkle commitment format and instruction encoding for the PQ key registry"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+
+[features]
+default = ["std"]
+# Enables instruction packing (needs an allocator). The on-chain program only
+# unpacks, so it builds without this.
+std = []
+
+[dependencies]
+solana-sha256-hasher = { workspace = true }
+
+[lints]
+workspace = true

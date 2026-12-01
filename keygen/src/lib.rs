@@ -1,0 +1,48 @@
+//! Off-chain key derivation and key-tree construction.
+//!
+//! ```text
+//! master secret ──HKDF──▶ keygen seed(account, scheme, key_index)
+//!                         ──scheme KeyGen──▶ (pk, sk)
+//!                         ──leaf_hash──▶ leaf ──▶ Merkle root
+//! ```
+//!
+//! Signature schemes are behind [`backend::SignatureBackend`] so the liboqs
+//! backend can later be swapped for another implementation, provided it
+//! reproduces the same keys from the same seeds.
+
+pub mod backend;
+pub mod derive;
+pub mod keyset;
+pub mod tree;
+
+use pq_key_registry_interface::scheme::SchemeId;
+
+#[derive(Debug)]
+pub enum Error {
+    /// The backend does not implement this scheme.
+    UnsupportedScheme(SchemeId),
+    /// The key set specification is invalid.
+    InvalidKeySet(String),
+    /// Backend-specific failure.
+    Backend(String),
+    /// A derived key failed the sign/verify round trip.
+    SelfCheckFailed { scheme: SchemeId, key_index: u16 },
+    /// The rebuilt root does not match the expected one.
+    RootMismatch,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::UnsupportedScheme(s) => write!(f, "unsupported scheme {s:?}"),
+            Error::InvalidKeySet(e) => write!(f, "invalid key set: {e}"),
+            Error::Backend(e) => write!(f, "backend error: {e}"),
+            Error::SelfCheckFailed { scheme, key_index } => {
+                write!(f, "self-check failed for {scheme:?} key {key_index}")
+            }
+            Error::RootMismatch => write!(f, "rebuilt root does not match expected root"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
