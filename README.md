@@ -81,7 +81,7 @@ it reads.
 
 | Crate | Path | Purpose |
 |---|---|---|
-| `pq-key-registry-interface` | [`interface/`](interface) | `no_std`, SBF-safe. Scheme IDs, Merkle hashing, account layout, instruction encoding. Shared with the program, the client and, later, the runtime. |
+| `pq-key-registry-interface` | [`interface/`](interface) | `no_std`, SBF-safe. Scheme IDs, Merkle hashing, account layout, instruction encoding; with `std`, instruction builders and the registry PDA. Shared with the program, the client and, later, the runtime. |
 | `pq-key-registry-program` | [`program/`](program) | On-chain program (pinocchio): `Create`, `Update`, `Close`. |
 | `pq-key-registry-keygen` | [`keygen/`](keygen) | Off-chain: BIP39 mnemonic → master secret → per-key seeds → key pairs → Merkle tree over a key set; offline self-check; key file; known-answer tests (`kat`). Signature schemes go through a `SignatureBackend` trait, implemented with pure-Rust crates (RustCrypto `ml-dsa`, `slh-dsa`; `fn-dsa`). |
 | `pq-key-registry-cli` | [`cli/`](cli) | `pq-key-registry` binary: `schemes`, `new-secret`, `kat`, `root`, `self-check`, `check-key-file` (offline); `register`, `update`, `close` and `status` (on chain). |
@@ -332,9 +332,9 @@ self-check is therefore **required before registering**:
   takes no root as input. It re-derives and self-checks every key, and only
   if that succeeds does it register the root it just built. There is no flag
   to skip the check.
-- Other clients (wallets, SDKs) must do the same: compute the root with the
-  self-check (`keygen::tree::checked_commitment` or `checked_root`), never
-  accept a root from elsewhere.
+- Other clients (wallets, SDKs) must do the same: compute the root with
+  `keygen::tree::checked_commitment`, the only API that returns a root, and
+  never accept a root from elsewhere.
 
 ### Registry account
 

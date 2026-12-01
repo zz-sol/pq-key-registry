@@ -8,11 +8,13 @@ version = { workspace = true }
 
 [features]
 default = ["std"]
-# Enables instruction packing (needs an allocator). The on-chain program only
-# unpacks, so it builds without this.
-std = []
+# Off-chain helpers: instruction packing and builders, PDA derivation. The
+# on-chain program only unpacks, so it builds without this.
+std = ["dep:solana-instruction", "dep:solana-pubkey"]
 
 [dependencies]
+solana-instruction = { version = "4", optional = true, features = ["std"] }
+solana-pubkey = { version = "4", optional = true, features = ["curve25519"] }
 solana-sha256-hasher = { workspace = true }
 
 [lints]

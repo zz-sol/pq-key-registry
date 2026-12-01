@@ -82,8 +82,8 @@ impl KeyFile {
                 .keys
                 .iter()
                 .map(|k| KeyEntry {
-                    scheme_id: format!("0x{:04x}", k.scheme.to_u16()),
-                    scheme: format!("{:?}", k.scheme),
+                    scheme_id: k.scheme.to_string(),
+                    scheme: k.scheme.name().into(),
                     key_index: k.key_index,
                     leaf_index: k.leaf_index as u16,
                     public_key: hex::encode(&k.public_key),
@@ -126,8 +126,8 @@ impl KeyFile {
             )));
         }
         for (entry, (leaf_index, scheme, key_index)) in self.keys.iter().zip(key_set.leaves()) {
-            let at = format!("{scheme:?} key {key_index}");
-            if entry.scheme_id != format!("0x{:04x}", scheme.to_u16())
+            let at = format!("{} key {key_index}", scheme.name());
+            if entry.scheme_id != scheme.to_string()
                 || entry.key_index != key_index
                 || entry.leaf_index as usize != leaf_index
             {
@@ -157,7 +157,7 @@ impl KeyFile {
 
     /// The entry for `(scheme, key_index)`, if committed.
     pub fn entry(&self, scheme: SchemeId, key_index: u16) -> Option<&KeyEntry> {
-        let id = format!("0x{:04x}", scheme.to_u16());
+        let id = scheme.to_string();
         self.keys
             .iter()
             .find(|e| e.scheme_id == id && e.key_index == key_index)

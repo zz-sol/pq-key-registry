@@ -10,17 +10,16 @@ use {
     },
     pq_key_registry_interface::{
         error::RegistryError,
-        instruction::RegistryInstruction,
+        find_registry_address, instruction,
         state::{Registry, ACCOUNT_LEN, ACCOUNT_VERSION},
-        REGISTRY_SEED,
+        SYSTEM_PROGRAM_ID,
     },
     solana_account::Account,
-    solana_instruction::{AccountMeta, Instruction},
+    solana_instruction::Instruction,
     solana_program_error::ProgramError,
     solana_pubkey::Pubkey,
 };
 
-const SYSTEM_PROGRAM: Pubkey = Pubkey::new_from_array([0; 32]);
 const SOL: u64 = 1_000_000_000;
 
 struct Env {
@@ -44,8 +43,7 @@ fn setup() -> Env {
     let mut mollusk = Mollusk::default();
     mollusk.add_program_with_loader_and_elf(&program_id, &LOADER_V3, &elf);
     let wallet = Pubkey::new_unique();
-    let (registry, bump) =
-        Pubkey::find_program_address(&[REGISTRY_SEED, wallet.as_ref()], &program_id);
+    let (registry, bump) = find_registry_address(&program_id, &wallet);
     Env {
         mollusk,
         program_id,
@@ -57,7 +55,7 @@ fn setup() -> Env {
 }
 
 fn system_account(lamports: u64) -> Account {
-    Account::empty(lamports, &SYSTEM_PROGRAM)
+    Account::empty(lamports, &SYSTEM_PROGRAM_ID)
 }
 
 fn custom(e: RegistryError) -> ProgramResult {
@@ -69,47 +67,23 @@ impl Env {
         self.mollusk.sysvars().rent.minimum_balance(ACCOUNT_LEN)
     }
 
-    fn create_ix(&self, wallet: Pubkey, registry: Pubkey, root: [u8; 32]) -> Instruction {
-        Instruction::new_with_bytes(
-            self.program_id,
-            &RegistryInstruction::Create { root }.pack(),
-            vec![
-                AccountMeta::new_readonly(wallet, true),
-                AccountMeta::new(self.payer, true),
-                AccountMeta::new(registry, false),
-                AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
-            ],
-        )
+    fn create_ix(&self, wallet: Pubkey, root: [u8; 32]) -> Instruction {
+        instruction::create(&self.program_id, &wallet, &self.payer, root)
     }
 
-    fn update_ix(&self, wallet: Pubkey, registry: Pubkey, new_root: [u8; 32]) -> Instruction {
-        Instruction::new_with_bytes(
-            self.program_id,
-            &RegistryInstruction::Update { new_root }.pack(),
-            vec![
-                AccountMeta::new_readonly(wallet, true),
-                AccountMeta::new(registry, false),
-            ],
-        )
+    fn update_ix(&self, wallet: Pubkey, new_root: [u8; 32]) -> Instruction {
+        instruction::update(&self.program_id, &wallet, new_root)
     }
 
-    fn close_ix(&self, wallet: Pubkey, registry: Pubkey, destination: Pubkey) -> Instruction {
-        Instruction::new_with_bytes(
-            self.program_id,
-            &RegistryInstruction::Close.pack(),
-            vec![
-                AccountMeta::new_readonly(wallet, true),
-                AccountMeta::new(registry, false),
-                AccountMeta::new(destination, false),
-            ],
-        )
+    fn close_ix(&self, wallet: Pubkey, destination: Pubkey) -> Instruction {
+        instruction::close(&self.program_id, &wallet, &destination)
     }
 
     /// Runs `Create` against a registry account in state `registry_account`
     /// and returns the result and the resulting registry account.
     fn create(&self, registry_account: Account, root: [u8; 32]) -> (ProgramResult, Account) {
         let r = self.mollusk.process_instruction(
-            &self.create_ix(self.wallet, self.registry, root),
+            &self.create_ix(self.wallet, root),
             &[
                 (self.wallet, system_account(SOL)),
                 (self.payer, system_account(SOL)),
@@ -149,7 +123,7 @@ fn create_update_close() {
 
     // Update.
     let r = env.mollusk.process_instruction(
-        &env.update_ix(env.wallet, env.registry, [8; 32]),
+        &env.update_ix(env.wallet, [8; 32]),
         &[(env.wallet, system_account(SOL)), (env.registry, acct)],
     );
     assert_eq!(r.program_result, ProgramResult::Success);
@@ -159,7 +133,7 @@ fn create_update_close() {
     // Close.
     let dest = Pubkey::new_unique();
     let r = env.mollusk.process_instruction(
-        &env.close_ix(env.wallet, env.registry, dest),
+        &env.close_ix(env.wallet, dest),
         &[
             (env.wallet, system_account(SOL)),
             (env.registry, acct),
@@ -171,7 +145,7 @@ fn create_update_close() {
     let closed = r.get_account(&env.registry).unwrap();
     assert_eq!(closed.lamports, 0);
     assert!(closed.data.is_empty());
-    assert_eq!(closed.owner, SYSTEM_PROGRAM);
+    assert_eq!(closed.owner, SYSTEM_PROGRAM_ID);
 }
 
 #[test]
@@ -203,8 +177,10 @@ fn create_rejects_bad_input() {
 
     // The registry of another wallet.
     let other = Pubkey::new_unique();
+    let mut ix = env.create_ix(other, [7; 32]);
+    ix.accounts[2].pubkey = env.registry;
     let r = env.mollusk.process_instruction(
-        &env.create_ix(other, env.registry, [7; 32]),
+        &ix,
         &[
             (other, system_account(SOL)),
             (env.payer, system_account(SOL)),
@@ -218,7 +194,7 @@ fn create_rejects_bad_input() {
     );
 
     // The wallet did not sign.
-    let mut ix = env.create_ix(env.wallet, env.registry, [7; 32]);
+    let mut ix = env.create_ix(env.wallet, [7; 32]);
     ix.accounts[0].is_signer = false;
     let r = env.mollusk.process_instruction(
         &ix,
@@ -242,20 +218,24 @@ fn update_and_close_check_ownership() {
     let other = Pubkey::new_unique();
 
     // Another wallet cannot update or close this registry.
+    let mut ix = env.update_ix(other, [9; 32]);
+    ix.accounts[1].pubkey = env.registry;
     let r = env.mollusk.process_instruction(
-        &env.update_ix(other, env.registry, [9; 32]),
+        &ix,
         &[(other, system_account(SOL)), (env.registry, acct.clone())],
     );
     assert_eq!(r.program_result, custom(RegistryError::WalletMismatch));
+    let mut ix = env.close_ix(other, other);
+    ix.accounts[1].pubkey = env.registry;
     let r = env.mollusk.process_instruction(
-        &env.close_ix(other, env.registry, other),
+        &ix,
         &[(other, system_account(SOL)), (env.registry, acct.clone())],
     );
     assert_eq!(r.program_result, custom(RegistryError::WalletMismatch));
 
     // Zero root.
     let r = env.mollusk.process_instruction(
-        &env.update_ix(env.wallet, env.registry, [0; 32]),
+        &env.update_ix(env.wallet, [0; 32]),
         &[
             (env.wallet, system_account(SOL)),
             (env.registry, acct.clone()),
@@ -265,7 +245,7 @@ fn update_and_close_check_ownership() {
 
     // Closing into the registry itself.
     let r = env.mollusk.process_instruction(
-        &env.close_ix(env.wallet, env.registry, env.registry),
+        &env.close_ix(env.wallet, env.registry),
         &[
             (env.wallet, system_account(SOL)),
             (env.registry, acct.clone()),
@@ -275,7 +255,7 @@ fn update_and_close_check_ownership() {
 
     // No registration.
     let r = env.mollusk.process_instruction(
-        &env.update_ix(env.wallet, env.registry, [9; 32]),
+        &env.update_ix(env.wallet, [9; 32]),
         &[
             (env.wallet, system_account(SOL)),
             (env.registry, Account::default()),
@@ -285,8 +265,10 @@ fn update_and_close_check_ownership() {
 
     // Valid-looking registry data at an address that is not the PDA.
     let fake = Pubkey::new_unique();
+    let mut ix = env.update_ix(env.wallet, [9; 32]);
+    ix.accounts[1].pubkey = fake;
     let r = env.mollusk.process_instruction(
-        &env.update_ix(env.wallet, fake, [9; 32]),
+        &ix,
         &[(env.wallet, system_account(SOL)), (fake, acct.clone())],
     );
     assert_eq!(
@@ -298,7 +280,7 @@ fn update_and_close_check_ownership() {
     let mut foreign = acct;
     foreign.owner = Pubkey::new_unique();
     let r = env.mollusk.process_instruction(
-        &env.update_ix(env.wallet, env.registry, [9; 32]),
+        &env.update_ix(env.wallet, [9; 32]),
         &[(env.wallet, system_account(SOL)), (env.registry, foreign)],
     );
     assert_eq!(

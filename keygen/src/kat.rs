@@ -55,8 +55,7 @@ fn fail(msg: String) -> Error {
 }
 
 fn scheme(id: &str) -> SchemeId {
-    let id = u16::from_str_radix(id.trim_start_matches("0x"), 16).expect("fixture scheme ID");
-    SchemeId::from_u16(id).expect("fixture scheme is known")
+    id.parse().expect("fixture scheme is known")
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -132,9 +131,6 @@ mod tests {
     struct Drifted(SchemeId);
 
     impl SignatureBackend for Drifted {
-        fn supports(&self, s: SchemeId) -> bool {
-            RustCryptoBackend.supports(s)
-        }
         fn keypair_from_seed(&self, s: SchemeId, seed: &[u8]) -> Result<KeyPair, Error> {
             let mut kp = RustCryptoBackend.keypair_from_seed(s, seed)?;
             if s == self.0 {

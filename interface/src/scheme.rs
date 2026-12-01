@@ -63,6 +63,23 @@ impl SchemeId {
         Self::ALL.into_iter().find(|s| s.to_u16() == v)
     }
 
+    /// Human-readable name, as written in key files (e.g. `MlDsa44`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            SchemeId::MlDsa44 => "MlDsa44",
+            SchemeId::MlDsa65 => "MlDsa65",
+            SchemeId::MlDsa87 => "MlDsa87",
+            SchemeId::FnDsaR3_512 => "FnDsaR3_512",
+            SchemeId::FnDsaR3_1024 => "FnDsaR3_1024",
+            SchemeId::SlhDsaSha2_128s => "SlhDsaSha2_128s",
+            SchemeId::SlhDsaShake128s => "SlhDsaShake128s",
+            SchemeId::SlhDsaSha2_192s => "SlhDsaSha2_192s",
+            SchemeId::SlhDsaShake192s => "SlhDsaShake192s",
+            SchemeId::SlhDsaSha2_256s => "SlhDsaSha2_256s",
+            SchemeId::SlhDsaShake256s => "SlhDsaShake256s",
+        }
+    }
+
     /// Encoded public key length in bytes.
     pub const fn public_key_len(self) -> usize {
         match self {
@@ -108,6 +125,36 @@ impl SchemeId {
     }
 }
 
+/// The ID in hex, as written in key sets and key files: `0x0101`.
+impl core::fmt::Display for SchemeId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "0x{:04x}", self.to_u16())
+    }
+}
+
+/// The string is not a known scheme ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownScheme;
+
+impl core::fmt::Display for UnknownScheme {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("unknown scheme ID")
+    }
+}
+
+/// Parses a hex ID, with or without `0x`: `0x0101` or `0101`.
+impl core::str::FromStr for SchemeId {
+    type Err = UnknownScheme;
+
+    fn from_str(s: &str) -> Result<Self, UnknownScheme> {
+        let hex = s.strip_prefix("0x").unwrap_or(s);
+        u16::from_str_radix(hex, 16)
+            .ok()
+            .and_then(Self::from_u16)
+            .ok_or(UnknownScheme)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +165,18 @@ mod tests {
             assert_eq!(SchemeId::from_u16(s.to_u16()), Some(s));
         }
         assert_eq!(SchemeId::from_u16(0), None);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn text_format() {
+        for s in SchemeId::ALL {
+            assert_eq!(s.to_string().parse(), Ok(s));
+            assert_eq!(s.name(), format!("{s:?}"));
+        }
+        assert_eq!(SchemeId::FnDsaR3_512.to_string(), "0x0201");
+        assert_eq!("0201".parse(), Ok(SchemeId::FnDsaR3_512));
+        assert_eq!("0x0000".parse::<SchemeId>(), Err(UnknownScheme));
+        assert_eq!("0xzz".parse::<SchemeId>(), Err(UnknownScheme));
     }
 }

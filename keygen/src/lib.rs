@@ -29,8 +29,6 @@ pub enum Error {
     Backend(String),
     /// A derived key failed the sign/verify round trip.
     SelfCheckFailed { scheme: SchemeId, key_index: u16 },
-    /// The rebuilt root does not match the expected one.
-    RootMismatch,
     /// A key file is malformed or inconsistent.
     InvalidKeyFile(String),
     /// The BIP39 mnemonic is invalid.
@@ -42,13 +40,12 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::UnsupportedScheme(s) => write!(f, "unsupported scheme {s:?}"),
+            Error::UnsupportedScheme(s) => write!(f, "unsupported scheme {}", s.name()),
             Error::InvalidKeySet(e) => write!(f, "invalid key set: {e}"),
             Error::Backend(e) => write!(f, "backend error: {e}"),
             Error::SelfCheckFailed { scheme, key_index } => {
-                write!(f, "self-check failed for {scheme:?} key {key_index}")
+                write!(f, "self-check failed for {} key {key_index}", scheme.name())
             }
-            Error::RootMismatch => write!(f, "rebuilt root does not match expected root"),
             Error::InvalidKeyFile(e) => write!(f, "invalid key file: {e}"),
             Error::InvalidMnemonic(e) => write!(f, "invalid mnemonic: {e}"),
             Error::KnownAnswer(e) => write!(f, "known-answer test failed: {e}"),

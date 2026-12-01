@@ -54,22 +54,6 @@ impl KeyTree {
     }
 }
 
-/// Derives every key of `account_index` and builds its tree.
-pub fn build_tree(
-    backend: &impl SignatureBackend,
-    master: &MasterSecret,
-    account_index: u32,
-    key_set: &KeySet,
-) -> Result<KeyTree, Error> {
-    let mut leaves = vec![EMPTY_LEAF; NUM_LEAVES];
-    for (i, scheme, k) in key_set.leaves() {
-        let seed = master.keygen_seed(account_index, scheme, k);
-        let kp = backend.keypair_from_seed(scheme, &seed)?;
-        leaves[i] = leaf_hash(scheme, k, &public_key_hash(&kp.public_key));
-    }
-    Ok(KeyTree::from_leaves(leaves))
-}
-
 /// One committed public key and where it sits in the tree.
 pub struct CommittedKey {
     pub scheme: SchemeId,
@@ -135,31 +119,6 @@ pub fn checked_commitment(
     })
 }
 
-/// [`checked_commitment`], returning only the root.
-pub fn checked_root(
-    backend: &impl SignatureBackend,
-    master: &MasterSecret,
-    account_index: u32,
-    key_set: &KeySet,
-) -> Result<Hash32, Error> {
-    Ok(checked_commitment(backend, master, account_index, key_set)?.root())
-}
-
-/// Offline check that `master` controls `expected_root`: runs
-/// [`checked_root`] and compares the result.
-pub fn self_check(
-    backend: &impl SignatureBackend,
-    master: &MasterSecret,
-    account_index: u32,
-    key_set: &KeySet,
-    expected_root: &Hash32,
-) -> Result<(), Error> {
-    if checked_root(backend, master, account_index, key_set)? != *expected_root {
-        return Err(Error::RootMismatch);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use {
@@ -183,9 +142,6 @@ mod tests {
     }
 
     impl SignatureBackend for MockBackend {
-        fn supports(&self, _: SchemeId) -> bool {
-            true
-        }
         fn keypair_from_seed(&self, scheme: SchemeId, seed: &[u8]) -> Result<KeyPair, Error> {
             let sk = h(&[b"sk", seed]).to_vec();
             let mut pk = h(&[b"pk", &sk]).repeat(scheme.public_key_len().div_ceil(32));
@@ -203,24 +159,34 @@ mod tests {
         }
     }
 
+    /// The tree of `checked_commitment` under the mock backend.
+    fn mock_tree(master: &MasterSecret, account_index: u32, set: &KeySet) -> KeyTree {
+        checked_commitment(&MockBackend, master, account_index, set)
+            .unwrap()
+            .tree
+    }
+
     #[test]
-    fn build_proof_and_self_check() {
+    fn proofs_and_account_separation() {
         let master = MasterSecret::from_bytes(&[42u8; 64]).unwrap();
         let set = KeySet::uniform(&SchemeId::ALL, 64).unwrap();
-        let tree = build_tree(&MockBackend, &master, 0, &set).unwrap();
-        let root = tree.root();
+        let c = checked_commitment(&MockBackend, &master, 0, &set).unwrap();
+        let root = c.root();
 
         let idx = set.leaf_index(SchemeId::FnDsaR3_512, 5).unwrap();
-        assert!(verify_proof(&root, &tree.leaf(idx), idx, &tree.proof(idx)));
-        // Leaves past the key set stay empty.
-        assert_eq!(tree.leaf(set.len()), EMPTY_LEAF);
-
-        assert_eq!(checked_root(&MockBackend, &master, 0, &set).unwrap(), root);
-        self_check(&MockBackend, &master, 0, &set, &root).unwrap();
-        assert!(matches!(
-            self_check(&MockBackend, &master, 1, &set, &root),
-            Err(Error::RootMismatch)
+        assert!(verify_proof(
+            &root,
+            &c.tree.leaf(idx),
+            idx,
+            &c.tree.proof(idx)
         ));
+        assert_eq!(c.keys[idx].leaf_index, idx);
+        // Leaves past the key set stay empty.
+        assert_eq!(c.tree.leaf(set.len()), EMPTY_LEAF);
+
+        // Deterministic, and each account index has its own tree.
+        assert_eq!(mock_tree(&master, 0, &set).root(), root);
+        assert_ne!(mock_tree(&master, 1, &set).root(), root);
     }
 
     #[test]
@@ -236,8 +202,8 @@ mod tests {
                 .filter(|(s, _)| !matches!(s, SchemeId::FnDsaR3_512 | SchemeId::FnDsaR3_1024)),
         )
         .unwrap();
-        let a = build_tree(&MockBackend, &master, 0, &full).unwrap();
-        let b = build_tree(&MockBackend, &master, 0, &without_falcon).unwrap();
+        let a = mock_tree(&master, 0, &full);
+        let b = mock_tree(&master, 0, &without_falcon);
         assert_ne!(a.root(), b.root());
         let ia = full.leaf_index(SchemeId::SlhDsaSha2_128s, 7).unwrap();
         let ib = without_falcon
@@ -253,17 +219,14 @@ mod tests {
         use crate::backend::RustCryptoBackend;
         let master = MasterSecret::from_bytes(&[7u8; 32]).unwrap();
         let set = KeySet::default();
-        let root = checked_root(&RustCryptoBackend, &master, 0, &set).unwrap();
-        assert_eq!(
-            build_tree(&RustCryptoBackend, &master, 0, &set)
+        let c = checked_commitment(&RustCryptoBackend, &master, 0, &set).unwrap();
+        assert_eq!(c.keys.len(), 3);
+        assert_ne!(
+            checked_commitment(&RustCryptoBackend, &master, 1, &set)
                 .unwrap()
                 .root(),
-            root
+            c.root()
         );
-        assert!(matches!(
-            self_check(&RustCryptoBackend, &master, 1, &set, &root),
-            Err(Error::RootMismatch)
-        ));
     }
 
     #[test]

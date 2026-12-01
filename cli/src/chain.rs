@@ -5,14 +5,14 @@ use {
     clap::Args,
     pq_key_registry_interface::{
         error::RegistryError,
-        instruction::RegistryInstruction,
+        find_registry_address, instruction,
         merkle::Hash32,
         state::{Registry, ACCOUNT_VERSION},
-        PROGRAM_ID, REGISTRY_SEED,
+        PROGRAM_ID,
     },
     solana_commitment_config::CommitmentConfig,
     solana_derivation_path::DerivationPath,
-    solana_instruction::{AccountMeta, Instruction},
+    solana_instruction::Instruction,
     solana_instruction_error::InstructionError,
     solana_keypair::{
         read_keypair_file, seed_derivable::keypair_from_seed_and_derivation_path, Keypair,
@@ -24,10 +24,7 @@ use {
     solana_transaction::Transaction,
     solana_transaction_error::TransactionError,
     std::path::{Path, PathBuf},
-    zeroize::Zeroizing,
 };
-
-const SYSTEM_PROGRAM: Pubkey = Pubkey::new_from_array([0; 32]);
 
 /// Which cluster and program to talk to.
 #[derive(Args)]
@@ -60,20 +57,17 @@ fn read_keypair(path: &Path) -> Result<Keypair, String> {
 }
 
 impl SignerArgs {
-    /// The wallet keypair: `--keypair`, else derived from the mnemonic.
+    /// The wallet keypair: `--keypair`, else derived from the BIP39 seed.
     pub fn wallet(
         &self,
-        mnemonic: Option<&str>,
-        passphrase: Option<&str>,
+        bip39_seed: Option<&[u8; 64]>,
         account_index: u32,
     ) -> Result<Keypair, String> {
         if let Some(path) = &self.keypair {
             return read_keypair(path);
         }
-        let words = mnemonic.ok_or("pass --keypair, or --mnemonic to derive the wallet from it")?;
-        let m = bip39::Mnemonic::parse_in(bip39::Language::English, words)
-            .map_err(|e| format!("invalid mnemonic: {e}"))?;
-        let seed = Zeroizing::new(m.to_seed(passphrase.unwrap_or("")));
+        let seed =
+            bip39_seed.ok_or("pass --keypair, or --mnemonic to derive the wallet from it")?;
         let path = DerivationPath::new_bip44(Some(account_index), Some(0));
         keypair_from_seed_and_derivation_path(&seed[..], Some(path)).map_err(|e| e.to_string())
     }
@@ -128,7 +122,7 @@ impl Client {
 
     /// `[REGISTRY_SEED, wallet]` under the registry program.
     pub fn registry_address(&self, wallet: &Pubkey) -> Pubkey {
-        Pubkey::find_program_address(&[REGISTRY_SEED, wallet.as_ref()], &self.program_id).0
+        find_registry_address(&self.program_id, wallet).0
     }
 
     /// The wallet's registry, or `None` if it has no registered root.
@@ -172,10 +166,6 @@ impl Client {
             .map_err(describe)
     }
 
-    fn ix(&self, data: RegistryInstruction, accounts: Vec<AccountMeta>) -> Instruction {
-        Instruction::new_with_bytes(self.program_id, &data.pack(), accounts)
-    }
-
     pub fn create(
         &self,
         wallet: &Keypair,
@@ -183,15 +173,7 @@ impl Client {
         root: Hash32,
     ) -> Result<String, String> {
         let payer_key = payer.unwrap_or(wallet).pubkey();
-        let ix = self.ix(
-            RegistryInstruction::Create { root },
-            vec![
-                AccountMeta::new_readonly(wallet.pubkey(), true),
-                AccountMeta::new(payer_key, true),
-                AccountMeta::new(self.registry_address(&wallet.pubkey()), false),
-                AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
-            ],
-        );
+        let ix = instruction::create(&self.program_id, &wallet.pubkey(), &payer_key, root);
         self.send(ix, wallet, payer)
     }
 
@@ -201,13 +183,7 @@ impl Client {
         payer: Option<&Keypair>,
         new_root: Hash32,
     ) -> Result<String, String> {
-        let ix = self.ix(
-            RegistryInstruction::Update { new_root },
-            vec![
-                AccountMeta::new_readonly(wallet.pubkey(), true),
-                AccountMeta::new(self.registry_address(&wallet.pubkey()), false),
-            ],
-        );
+        let ix = instruction::update(&self.program_id, &wallet.pubkey(), new_root);
         self.send(ix, wallet, payer)
     }
 
@@ -217,14 +193,7 @@ impl Client {
         payer: Option<&Keypair>,
         destination: &Pubkey,
     ) -> Result<String, String> {
-        let ix = self.ix(
-            RegistryInstruction::Close,
-            vec![
-                AccountMeta::new_readonly(wallet.pubkey(), true),
-                AccountMeta::new(self.registry_address(&wallet.pubkey()), false),
-                AccountMeta::new(*destination, false),
-            ],
-        );
+        let ix = instruction::close(&self.program_id, &wallet.pubkey(), destination);
         self.send(ix, wallet, payer)
     }
 }

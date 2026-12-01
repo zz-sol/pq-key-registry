@@ -1,7 +1,16 @@
 //! Instruction encoding: a one-byte discriminator followed by fixed-layout
 //! little-endian fields. See the README for the account lists.
+//!
+//! With the `std` feature, [`create`], [`update`] and [`close`] build the
+//! complete instructions, with the account lists the program expects.
 
 use crate::merkle::Hash32;
+#[cfg(feature = "std")]
+use {
+    crate::{find_registry_address, SYSTEM_PROGRAM_ID},
+    solana_instruction::{AccountMeta, Instruction},
+    solana_pubkey::Pubkey,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryInstruction {
@@ -57,6 +66,49 @@ impl RegistryInstruction {
         }
         v
     }
+}
+
+/// `Create`: registers `root` for `wallet`; `payer` funds the registry.
+#[cfg(feature = "std")]
+pub fn create(program_id: &Pubkey, wallet: &Pubkey, payer: &Pubkey, root: Hash32) -> Instruction {
+    Instruction::new_with_bytes(
+        *program_id,
+        &RegistryInstruction::Create { root }.pack(),
+        vec![
+            AccountMeta::new_readonly(*wallet, true),
+            AccountMeta::new(*payer, true),
+            AccountMeta::new(find_registry_address(program_id, wallet).0, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        ],
+    )
+}
+
+/// `Update`: replaces `wallet`'s registered root with `new_root`.
+#[cfg(feature = "std")]
+pub fn update(program_id: &Pubkey, wallet: &Pubkey, new_root: Hash32) -> Instruction {
+    Instruction::new_with_bytes(
+        *program_id,
+        &RegistryInstruction::Update { new_root }.pack(),
+        vec![
+            AccountMeta::new_readonly(*wallet, true),
+            AccountMeta::new(find_registry_address(program_id, wallet).0, false),
+        ],
+    )
+}
+
+/// `Close`: deletes `wallet`'s registry and sends its lamports to
+/// `destination`.
+#[cfg(feature = "std")]
+pub fn close(program_id: &Pubkey, wallet: &Pubkey, destination: &Pubkey) -> Instruction {
+    Instruction::new_with_bytes(
+        *program_id,
+        &RegistryInstruction::Close.pack(),
+        vec![
+            AccountMeta::new_readonly(*wallet, true),
+            AccountMeta::new(find_registry_address(program_id, wallet).0, false),
+            AccountMeta::new(*destination, false),
+        ],
+    )
 }
 
 #[cfg(all(test, feature = "std"))]

@@ -2448,6 +2448,8 @@ dependencies = [
 name = "pq-key-registry-interface"
 version = "0.1.0"
 dependencies = [
+ "solana-instruction 4.0.0",
+ "solana-pubkey 4.4.0",
  "solana-sha256-hasher",
 ]
 

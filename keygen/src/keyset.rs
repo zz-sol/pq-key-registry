@@ -115,7 +115,7 @@ impl fmt::Display for KeySet {
             if i > 0 {
                 f.write_str(",")?;
             }
-            write!(f, "0x{:04x}={n}", s.to_u16())?;
+            write!(f, "{s}={n}")?;
         }
         Ok(())
     }
@@ -134,10 +134,9 @@ impl FromStr for KeySet {
                     .split_once('=')
                     .ok_or_else(|| bad(format!("expected scheme_id=count, got {item:?}")))?;
                 let id = id.trim();
-                let id = u16::from_str_radix(id.strip_prefix("0x").unwrap_or(id), 16)
-                    .map_err(|_| bad(format!("invalid scheme ID {id:?}")))?;
-                let scheme = SchemeId::from_u16(id)
-                    .ok_or_else(|| bad(format!("unknown scheme 0x{id:04x}")))?;
+                let scheme: SchemeId = id
+                    .parse()
+                    .map_err(|_| bad(format!("unknown scheme ID {id:?}")))?;
                 let count = count
                     .trim()
                     .parse()
