@@ -1,4 +1,4 @@
-//! `pq-key-registry` command line tool.
+//! `solana-pq-key-registry` command line tool.
 //!
 //! DEMO ONLY: secrets (`--mnemonic`, `--bip39-passphrase`, `--master-secret`)
 //! are passed as command-line arguments, which leak into shell history and the

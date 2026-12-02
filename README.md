@@ -85,7 +85,7 @@ port, or `KEEP=1` to leave the validator running.
 ## CLI
 
 ```sh
-cargo install --path cli        # installs `pq-key-registry`
+cargo install --path cli        # installs `solana-pq-key-registry`
 ```
 
 | Command | Secret | What it does |
@@ -106,10 +106,10 @@ Example against devnet, with the program deployed at `$PROGRAM_ID`:
 ```sh
 M="word1 word2 ... word24"      # demo only, see the warning above
 NET="-u devnet --program-id $PROGRAM_ID"
-pq-key-registry register --mnemonic "$M" $NET --key-file keys.json
-pq-key-registry status   $NET --key-file keys.json          # wallet read from the key file
-pq-key-registry update   --mnemonic "$M" $NET --keys 0x0101=2,0x0201=2 --key-file keys-2.json
-pq-key-registry close    --mnemonic "$M" $NET
+solana-pq-key-registry register --mnemonic "$M" $NET --key-file keys.json
+solana-pq-key-registry status   $NET --key-file keys.json    # wallet read from the key file
+solana-pq-key-registry update   --mnemonic "$M" $NET --keys 0x0101=2,0x0201=2 --key-file keys-2.json
+solana-pq-key-registry close    --mnemonic "$M" $NET
 ```
 
 ### Which wallet signs
@@ -129,9 +129,9 @@ pq-key-registry close    --mnemonic "$M" $NET
 ### Key sets and key files
 
 - `--keys` picks which keys to commit, as `scheme_id=count` in hex, e.g.
-  `--keys 0x0101=2,0x0201=2`. `pq-key-registry schemes` lists the IDs. The
-  default is `0x0101=1,0x0201=1,0x0301=1`. A non-default key set is needed to
-  rebuild the root, so back it up.
+  `--keys 0x0101=2,0x0201=2`. `solana-pq-key-registry schemes` lists the
+  IDs. The default is `0x0101=1,0x0201=1,0x0301=1`. A non-default key set is
+  needed to rebuild the root, so back it up.
 - `--key-file <path>` writes every committed public key with its Merkle proof
   (no secrets), the key set and, for `register` and `update`, the wallet
   address. It is what a wallet needs after Q-day besides the mnemonic, and it
@@ -148,7 +148,7 @@ There is no way to register a root computed elsewhere: `register` and
 | `pq-key-registry-interface` | [`interface/`](interface) | `no_std`, SBF-safe: scheme IDs, Merkle hashing, account layout, instruction encoding. With `std`: instruction builders and the registry PDA. Shared by the program and clients, and later the runtime. |
 | `pq-key-registry-program` | [`program/`](program) | On-chain program (pinocchio): `Create`, `Update`, `Close`. |
 | `pq-key-registry-keygen` | [`keygen/`](keygen) | Off-chain: mnemonic → master secret → keys → self-checked Merkle tree; key files; known-answer tests. Schemes sit behind a `SignatureBackend` trait. |
-| `pq-key-registry-cli` | [`cli/`](cli) | The `pq-key-registry` binary. |
+| `solana-pq-key-registry` | [`cli/`](cli) | The `solana-pq-key-registry` binary. |
 
 ```sh
 cargo build-sbf --manifest-path program/Cargo.toml   # the program tests load this .so

@@ -2422,29 +2422,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pq-key-registry-cli"
-version = "0.1.0"
-dependencies = [
- "bip39",
- "clap",
- "hex",
- "pq-key-registry-interface",
- "pq-key-registry-keygen",
- "solana-commitment-config",
- "solana-derivation-path",
- "solana-instruction 4.0.0",
- "solana-instruction-error 3.1.0",
- "solana-keypair",
- "solana-pubkey 4.4.0",
- "solana-rpc-client",
- "solana-rpc-client-api",
- "solana-signer",
- "solana-transaction",
- "solana-transaction-error",
- "zeroize",
-]
-
-[[package]]
 name = "pq-key-registry-interface"
 version = "0.1.0"
 dependencies = [
@@ -4015,6 +3992,29 @@ dependencies = [
  "light-poseidon",
  "solana-define-syscall 5.4.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "solana-pq-key-registry"
+version = "0.1.0"
+dependencies = [
+ "bip39",
+ "clap",
+ "hex",
+ "pq-key-registry-interface",
+ "pq-key-registry-keygen",
+ "solana-commitment-config",
+ "solana-derivation-path",
+ "solana-instruction 4.0.0",
+ "solana-instruction-error 3.1.0",
+ "solana-keypair",
+ "solana-pubkey 4.4.0",
+ "solana-rpc-client",
+ "solana-rpc-client-api",
+ "solana-signer",
+ "solana-transaction",
+ "solana-transaction-error",
+ "zeroize",
 ]
 
 [[package]]

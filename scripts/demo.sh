@@ -39,13 +39,13 @@ MNEMONIC="abandon abandon abandon abandon abandon abandon abandon abandon abando
 
 PROGRAM_SO="$REPO/target/deploy/pq_key_registry_program.so"
 PROGRAM_KEYPAIR="$REPO/target/deploy/pq_key_registry_program-keypair.json"
-CLI="$REPO/target/release/pq-key-registry"
+CLI="$REPO/target/release/solana-pq-key-registry"
 TMP_ROOT="${TMPDIR:-/tmp}"
 WORK="$(mktemp -d "${TMP_ROOT%/}/pq-key-registry-demo.XXXXXX")"
 VALIDATOR_PID=""
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
-run() { printf '$ %s\n' "$*" | sed "s|$CLI|pq-key-registry|; s|$MNEMONIC|<test mnemonic>|"; "$@"; }
+run() { printf '$ %s\n' "$*" | sed "s|$CLI|solana-pq-key-registry|; s|$MNEMONIC|<test mnemonic>|"; "$@"; }
 
 cleanup() {
     if [[ -n "$VALIDATOR_PID" && -z "${KEEP:-}" ]]; then
@@ -67,7 +67,7 @@ fi
 
 step "Build the program and the CLI"
 run cargo build-sbf --manifest-path "$REPO/program/Cargo.toml"
-run cargo build --release --manifest-path "$REPO/Cargo.toml" -p pq-key-registry-cli
+run cargo build --release --manifest-path "$REPO/Cargo.toml" -p solana-pq-key-registry
 PROGRAM_ID="$(solana-keygen pubkey "$PROGRAM_KEYPAIR")"
 echo "program ID: $PROGRAM_ID"
 

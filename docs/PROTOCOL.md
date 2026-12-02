@@ -129,7 +129,7 @@ master_secret = HMAC-SHA512(key = "pq-key-registry/v1/bip39", bip39_seed)
   `solana-keygen new` does), uses `account_index = 0`.
 
 Wallets without a mnemonic can use a random 32-byte master secret
-(`pq-key-registry new-secret`), which needs its own backup.
+(`solana-pq-key-registry new-secret`), which needs its own backup.
 
 ## Key tree
 

@@ -1,14 +1,10 @@
 [package]
-name = "pq-key-registry-cli"
+name = "solana-pq-key-registry"
 description = "Command line tool for the PQ key registry"
 edition = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
-
-[[bin]]
-name = "pq-key-registry"
-path = "src/main.rs"
 
 [dependencies]
 bip39 = { workspace = true }
