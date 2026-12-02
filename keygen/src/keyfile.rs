@@ -1,7 +1,8 @@
 //! The key file: a JSON record of every committed public key and its Merkle
 //! path.
 //!
-//! It holds no secrets. With it, a wallet can build a post-Q-day spend
+//! It holds no secrets, so it can be shared, for example with a service
+//! that checks it against the chain. With it, a wallet can build a post-Q-day spend
 //! (`scheme, key_index, leaf_index, pk, proof`) for any committed key without
 //! re-deriving the tree, and it records the key set, so a custom key set
 //! needs no separate backup. Signing still needs the master secret.
@@ -9,6 +10,7 @@
 //! ```json
 //! {
 //!   "format": "pq-key-registry/v1/keys",
+//!   "wallet": "<base58 address>",
 //!   "account_index": 0,
 //!   "key_set": "0x0101=1,0x0201=1,0x0301=1",
 //!   "root": "<hex>",
@@ -41,6 +43,11 @@ pub const KEY_FILE_FORMAT: &str = "pq-key-registry/v1/keys";
 #[serde(deny_unknown_fields)]
 pub struct KeyFile {
     pub format: String,
+    /// The wallet address (base58) the root is registered for. Absent when
+    /// the file was written without one (e.g. by `root`); checked against
+    /// the chain, not by [`KeyFile::verify`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet: Option<String>,
     pub account_index: u32,
     pub key_set: String,
     pub root: String,
@@ -72,9 +79,11 @@ fn decode_hash(s: &str, what: &str) -> Result<Hash32, Error> {
 }
 
 impl KeyFile {
-    pub fn from_commitment(c: &Commitment) -> Self {
+    /// The key file of `c`, for `wallet` (base58) if known.
+    pub fn from_commitment(c: &Commitment, wallet: Option<String>) -> Self {
         Self {
             format: KEY_FILE_FORMAT.into(),
+            wallet,
             account_index: c.account_index,
             key_set: c.key_set.to_string(),
             root: hex::encode(c.root()),

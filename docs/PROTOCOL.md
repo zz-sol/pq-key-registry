@@ -54,11 +54,12 @@ any of that changes, the new behavior gets a new ID.
 The keygen seed is the only input to the scheme's deterministic key
 generation:
 
-- **ML-DSA** (FIPS 204): the seed is `ξ` of `ML-DSA.KeyGen_internal`.
-  Signatures are pure ML-DSA with an empty context.
-- **SLH-DSA** (FIPS 205): the seed is `SK.seed ‖ SK.prf ‖ PK.seed` (`3n`
-  bytes) of `slh_keygen_internal`. Signatures are pure SLH-DSA with an empty
+- **ML-DSA** (FIPS 204): the 32-byte seed is passed as the input `ξ` (xi)
+  to `ML-DSA.KeyGen_internal(ξ)`. Signatures are pure ML-DSA with an empty
   context.
+- **SLH-DSA** (FIPS 205): the `3n`-byte seed is split into three `n`-byte
+  inputs and passed to `slh_keygen_internal(SK.seed, SK.prf, PK.seed)`.
+  Signatures are pure SLH-DSA with an empty context.
 - **FN-DSA-R3**: Falcon exactly as the `fn-dsa` 0.4.0 crate implements it.
   That crate tracks FN-DSA (FIPS 206), which is not final, so FN-DSA-R3 is
   defined by that version, not by a standard:
@@ -210,16 +211,35 @@ verify per key):
 | Default key set (3 keys) | ~90 ms |
 | 64 keys each of the three default schemes | ~5.4 s |
 
+> **TODO / open question: should we provide a service that checks keys?**
+> The self-check above needs the master secret, so it can only run on the
+> wallet's side. A service can still check everything that needs no secret,
+> from an uploaded [key file](#key-file) alone: the file holds no secrets and
+> names its wallet, so the service can verify every key and proof in it and
+> compare its root with the wallet's registered root (what
+> `check-key-file` and `status --key-file` do locally).
+>
+> - **What a pass proves:** the root on chain is the one in the file, and
+>   the file is internally consistent. It does not prove that the user can
+>   sign with those keys or that they come from the user's mnemonic; only
+>   the local self-check does.
+> - **Privacy:** revealing PQ public keys early is not a security risk, but
+>   the service learns which wallet holds which PQ keys, and its
+>   `account_index`.
+> - **Open points:** who runs it, whether wallets would trust it, and whether
+>   a library or wallet integration is enough.
+
 ## Key file
 
 A JSON record of every committed public key and its Merkle proof. It holds no
-secrets. It lets a wallet build a post-Q-day spend for any key without
-re-deriving the tree, and it records the key set, so a custom key set needs
-no separate backup.
+secrets, so it can be shared. It lets a wallet build a post-Q-day spend for
+any key without re-deriving the tree, and it records the key set, so a custom
+key set needs no separate backup.
 
 ```json
 {
   "format": "pq-key-registry/v1/keys",
+  "wallet": "<base58 address>",
   "account_index": 0,
   "key_set": "0x0101=1,0x0201=1,0x0301=1",
   "root": "<hex>",
@@ -234,6 +254,12 @@ A key file is valid when its keys are exactly the key set in canonical
 order, and every public key has the right length, hashes to its `leaf`, and
 its proof leads to `root`. `scheme` is informational; `scheme_id` is
 authoritative. Unknown fields are rejected.
+
+`wallet` is the address the root is registered for. It is optional: the CLI
+records it when it knows the signing wallet (`register`, `update`) and leaves
+it out otherwise (`root`, `self-check`). It is not covered by the root, so it
+says which registry to compare against, and the comparison with the chain is
+what checks it.
 
 ## Registry account
 

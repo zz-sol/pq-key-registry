@@ -106,8 +106,13 @@ impl KeyArgs {
     }
 
     /// The only way this tool produces a root: derive and self-check every
-    /// key. Also writes the key file if one was requested.
-    fn checked_root(&self, bip39_seed: Option<&[u8; 64]>) -> Result<Hash32, String> {
+    /// key. Also writes the key file if one was requested, recording
+    /// `wallet` in it if given.
+    fn checked_root(
+        &self,
+        bip39_seed: Option<&[u8; 64]>,
+        wallet: Option<&Pubkey>,
+    ) -> Result<Hash32, String> {
         let master = self.master_secret(bip39_seed)?;
         let schemes: Vec<SchemeId> = self.keys.entries().iter().map(|(s, _)| *s).collect();
         kat::check(&RustCryptoBackend, &schemes).map_err(|e| e.to_string())?;
@@ -124,7 +129,8 @@ impl KeyArgs {
         if let Some(path) = &self.key_file {
             let mut f =
                 fs::File::create_new(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            f.write_all(KeyFile::from_commitment(&c).to_json().as_bytes())
+            let file = KeyFile::from_commitment(&c, wallet.map(|w| w.to_string()));
+            f.write_all(file.to_json().as_bytes())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             eprintln!("wrote key file {}", path.display());
         }
@@ -218,9 +224,9 @@ enum Command {
     Status {
         #[command(flatten)]
         net: NetArgs,
-        /// Wallet address.
-        #[arg(long)]
-        wallet: Pubkey,
+        /// Wallet address. Default: the wallet recorded in `--key-file`.
+        #[arg(long, required_unless_present = "key_file")]
+        wallet: Option<Pubkey>,
         /// Key file to compare against (it is verified first).
         #[arg(long)]
         key_file: Option<PathBuf>,
@@ -263,7 +269,7 @@ fn register(args: SendArgs) -> Result<(), String> {
             hex::encode(reg.root)
         ));
     }
-    let root = args.keys.checked_root(seed)?;
+    let root = args.keys.checked_root(seed, Some(&s.wallet.pubkey()))?;
     println!("root:     {}", hex::encode(root));
     println!("keys:     {}", args.keys.keys);
     let sig = s.client.create(&s.wallet, s.payer.as_ref(), root)?;
@@ -284,7 +290,7 @@ fn update(args: SendArgs) -> Result<(), String> {
         .client
         .fetch(&s.wallet.pubkey())?
         .ok_or("not registered; use `register`")?;
-    let root = args.keys.checked_root(seed)?;
+    let root = args.keys.checked_root(seed, Some(&s.wallet.pubkey()))?;
     println!("old root: {}", hex::encode(current.root));
     println!("new root: {}", hex::encode(root));
     println!("keys:     {}", args.keys.keys);
@@ -321,13 +327,13 @@ fn run(cli: Cli) -> Result<(), String> {
         }
         Command::Root(args) => {
             let seed = args.mnemonic.bip39_seed()?;
-            println!("{}", hex::encode(args.checked_root(seed.as_deref())?));
+            println!("{}", hex::encode(args.checked_root(seed.as_deref(), None)?));
             Ok(())
         }
         Command::SelfCheck { keys, root } => {
             let expected = parse_root(&root)?;
             let seed = keys.mnemonic.bip39_seed()?;
-            if keys.checked_root(seed.as_deref())? != expected {
+            if keys.checked_root(seed.as_deref(), None)? != expected {
                 return Err("rebuilt root does not match expected root".into());
             }
             println!("ok");
@@ -356,6 +362,24 @@ fn run(cli: Cli) -> Result<(), String> {
             key_file,
             root,
         } => {
+            let file = key_file.as_ref().map(read_key_file).transpose()?;
+            let file_wallet = file
+                .as_ref()
+                .and_then(|f| f.wallet.as_deref())
+                .map(|w| {
+                    w.parse::<Pubkey>()
+                        .map_err(|e| format!("key file wallet {w:?}: {e}"))
+                })
+                .transpose()?;
+            let wallet = match (wallet, file_wallet) {
+                (Some(w), Some(fw)) if w != fw => {
+                    return Err(format!(
+                        "--wallet {w} differs from the key file's wallet {fw}"
+                    ))
+                }
+                (Some(w), _) | (None, Some(w)) => w,
+                (None, None) => return Err("the key file names no wallet; pass --wallet".into()),
+            };
             let client = Client::new(&net)?;
             println!("wallet:   {wallet}");
             println!("registry: {}", client.registry_address(&wallet));
@@ -365,10 +389,10 @@ fn run(cli: Cli) -> Result<(), String> {
                 None => println!("root:     (not registered)"),
             }
             let mut expected = Vec::new();
-            if let Some(path) = &key_file {
+            if let (Some(path), Some(f)) = (&key_file, &file) {
                 expected.push((
                     format!("key file {}", path.display()),
-                    read_key_file(path)?.root().map_err(|e| e.to_string())?,
+                    f.root().map_err(|e| e.to_string())?,
                 ));
             }
             if let Some(hex_str) = &root {
@@ -385,6 +409,10 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::CheckKeyFile { path } => {
             let f = read_key_file(&path)?;
             println!("ok: {} keys ({}), root {}", f.keys.len(), f.key_set, f.root);
+            match &f.wallet {
+                Some(w) => println!("wallet: {w}"),
+                None => println!("wallet: (not recorded)"),
+            }
             Ok(())
         }
     }

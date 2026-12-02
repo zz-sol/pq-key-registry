@@ -110,8 +110,10 @@ impl SchemeId {
 
     /// Length of the seed fed to the scheme's deterministic key generation.
     ///
-    /// - ML-DSA: the 32-byte `ξ` of FIPS 204 `ML-DSA.KeyGen_internal`.
-    /// - SLH-DSA: `SK.seed || SK.prf || PK.seed`, `3n` bytes (FIPS 205).
+    /// - ML-DSA: 32 bytes, passed as the input `ξ` (xi) to FIPS 204
+    ///   `ML-DSA.KeyGen_internal(ξ)`.
+    /// - SLH-DSA: `3n` bytes, split into the inputs `SK.seed`, `SK.prf` and
+    ///   `PK.seed` of FIPS 205 `slh_keygen_internal`.
     /// - FN-DSA-R3: the 32-byte seed of `fn-dsa` 0.4.0's keygen (no
     ///   standardized seeded keygen exists; see docs/PROTOCOL.md).
     pub const fn keygen_seed_len(self) -> usize {

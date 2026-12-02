@@ -93,7 +93,7 @@ cargo install --path cli        # installs `pq-key-registry`
 | `register` | yes | Self-checks every key, then registers the resulting root. |
 | `update` | yes | Self-checks every key, then replaces the registered root. |
 | `close` | yes | Deletes the registry and refunds the deposit (`--destination`, default the wallet). |
-| `status --wallet <ADDR>` | no | Shows the registered root. With `--key-file` or `--root`, fails unless it matches. |
+| `status` | no | Shows a wallet's registered root (`--wallet`, or the wallet named in `--key-file`). With `--key-file` or `--root`, fails unless it matches. |
 | `root` | yes | Self-checks every key and prints the root, offline. |
 | `self-check --root <HEX>` | yes | Self-checks every key and compares against a root, offline. |
 | `check-key-file <PATH>` | no | Verifies every leaf and Merkle proof in a key file, offline. |
@@ -107,7 +107,7 @@ Example against devnet, with the program deployed at `$PROGRAM_ID`:
 M="word1 word2 ... word24"      # demo only, see the warning above
 NET="-u devnet --program-id $PROGRAM_ID"
 pq-key-registry register --mnemonic "$M" $NET --key-file keys.json
-pq-key-registry status   --wallet <ADDRESS> $NET --key-file keys.json
+pq-key-registry status   $NET --key-file keys.json          # wallet read from the key file
 pq-key-registry update   --mnemonic "$M" $NET --keys 0x0101=2,0x0201=2 --key-file keys-2.json
 pq-key-registry close    --mnemonic "$M" $NET
 ```
@@ -133,8 +133,10 @@ pq-key-registry close    --mnemonic "$M" $NET
   default is `0x0101=1,0x0201=1,0x0301=1`. A non-default key set is needed to
   rebuild the root, so back it up.
 - `--key-file <path>` writes every committed public key with its Merkle proof
-  (no secrets). It records the key set and is what a wallet needs after
-  Q-day besides the mnemonic. The CLI never overwrites an existing file.
+  (no secrets), the key set and, for `register` and `update`, the wallet
+  address. It is what a wallet needs after Q-day besides the mnemonic, and it
+  is safe to share, e.g. to have someone else check it against the chain.
+  The CLI never overwrites an existing file.
 
 There is no way to register a root computed elsewhere: `register` and
 `update` always derive and self-check the keys themselves.

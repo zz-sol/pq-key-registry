@@ -235,9 +235,14 @@ mod tests {
         let master = MasterSecret::from_bytes(&[3u8; 32]).unwrap();
         let set: KeySet = "0x0101=2,0x0201=1,0x0301=3".parse().unwrap();
         let c = checked_commitment(&MockBackend, &master, 4, &set).unwrap();
-        let file = KeyFile::from_commitment(&c);
+        let file = KeyFile::from_commitment(&c, Some("Wallet1111".into()));
         let parsed = KeyFile::from_json(&file.to_json()).unwrap();
         assert_eq!(parsed, file);
+        assert_eq!(parsed.wallet.as_deref(), Some("Wallet1111"));
+        // Without a wallet, the field is left out, and such files still parse.
+        let anonymous = KeyFile::from_commitment(&c, None);
+        assert!(!anonymous.to_json().contains("\"wallet\""));
+        assert_eq!(KeyFile::from_json(&anonymous.to_json()).unwrap(), anonymous);
         assert_eq!(parsed.root().unwrap(), c.root());
         let e = parsed.entry(SchemeId::SlhDsaSha2_128s, 2).unwrap();
         assert_eq!(e.leaf_index, 5);

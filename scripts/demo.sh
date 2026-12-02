@@ -88,7 +88,8 @@ run "$CLI" status --wallet "$WALLET" "${NET[@]}" --key-file keys-v1.json
 
 step "Update: rotate to two keys each of ML-DSA-44 and FN-DSA-R3-512"
 run "$CLI" update "${SIGN[@]}" "${NET[@]}" --keys 0x0101=2,0x0201=2 --key-file keys-v2.json
-run "$CLI" status --wallet "$WALLET" "${NET[@]}" --key-file keys-v2.json
+# The key file names its wallet, so --wallet is not needed.
+run "$CLI" status "${NET[@]}" --key-file keys-v2.json
 run "$CLI" check-key-file keys-v2.json
 
 step "Close: delete the registry and refund the deposit to the wallet"
