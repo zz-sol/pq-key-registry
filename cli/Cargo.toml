@@ -16,17 +16,17 @@ clap = { workspace = true }
 hex = { workspace = true }
 pq-key-registry-interface = { workspace = true, features = ["std"] }
 pq-key-registry-keygen = { workspace = true }
-solana-commitment-config = "3"
-solana-derivation-path = "3"
-solana-instruction-error = "3"
-solana-instruction = "4"
-solana-keypair = { version = "4", features = ["seed-derivable"] }
-solana-pubkey = { version = "4", features = ["curve25519"] }
-solana-rpc-client = "4"
-solana-rpc-client-api = "4"
-solana-signer = "4"
-solana-transaction = "5.1"
-solana-transaction-error = "4"
+solana-commitment-config = { workspace = true }
+solana-derivation-path = { workspace = true }
+solana-instruction = { workspace = true }
+solana-instruction-error = { workspace = true }
+solana-keypair = { workspace = true, features = ["seed-derivable"] }
+solana-pubkey = { workspace = true, features = ["curve25519"] }
+solana-rpc-client = { workspace = true }
+solana-rpc-client-api = { workspace = true }
+solana-signer = { workspace = true }
+solana-transaction = { workspace = true }
+solana-transaction-error = { workspace = true }
 zeroize = { workspace = true }
 
 [lints]

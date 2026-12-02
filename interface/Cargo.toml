@@ -13,8 +13,8 @@ default = ["std"]
 std = ["dep:solana-instruction", "dep:solana-pubkey"]
 
 [dependencies]
-solana-instruction = { version = "4", optional = true, features = ["std"] }
-solana-pubkey = { version = "4", optional = true, features = ["curve25519"] }
+solana-instruction = { workspace = true, optional = true }
+solana-pubkey = { workspace = true, optional = true, features = ["curve25519"] }
 solana-sha256-hasher = { workspace = true }
 
 [lints]
