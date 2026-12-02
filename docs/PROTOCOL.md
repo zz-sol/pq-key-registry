@@ -150,6 +150,8 @@ empty = [0; 32]                                   (unused leaves)
   the leaf up to the root. Bit `i` of `leaf_index` is 0 if the node at level
   `i` is a left child (sibling on the right). A proof with
   `leaf_index ≥ 1024` is invalid.
+- Every pair is hashed, including pairs of empty leaves: the node above two
+  empty leaves is `H(node_tag ‖ 0 ‖ 0)`, not zero.
 - The all-zero root is reserved and cannot be registered.
 
 ### Key sets
@@ -181,6 +183,68 @@ Adding or deprecating schemes needs no protocol change:
   want it commit a new key set and rotate their root.
 - **Broken scheme:** patched validators refuse its ID. Wallets rotate to a
   key set without it.
+
+### Example: the default key set
+
+How the root of the default key set (`0x0101=1,0x0201=1,0x0301=1`) is built.
+
+**1. Derive each committed key and hash it into a leaf.**
+
+```text
+                          master_secret  (from the BIP39 mnemonic)
+                                │
+             HKDF-SHA256(salt = "pq-key-registry/v1/master")
+                                │
+        ┌───────────────────────┼───────────────────────┐
+        │ info = ".../keygen"   │                       │
+        │  ‖ account_index      │                       │
+        │  ‖ scheme_id          │                       │
+        │  ‖ key_index          │                       │
+        ▼                       ▼                       ▼
+  seed(0x0101, 0)         seed(0x0201, 0)         seed(0x0301, 0)
+        │ ML-DSA-44             │ FN-DSA-R3-512         │ SLH-DSA-SHA2-128s
+        │ KeyGen                │ KeyGen                │ KeyGen
+        ▼                       ▼                       ▼
+      pk₀ (1312 B)            pk₁ (897 B)             pk₂ (32 B)
+        │                       │                       │
+        ▼                       ▼                       ▼
+  leaf₀ = H("pq-key-registry/v1/leaf" ‖ 0x0101 ‖ 0 ‖ H(pk₀))
+  leaf₁ = H("pq-key-registry/v1/leaf" ‖ 0x0201 ‖ 0 ‖ H(pk₁))
+  leaf₂ = H("pq-key-registry/v1/leaf" ‖ 0x0301 ‖ 0 ‖ H(pk₂))
+```
+
+**2. Place the leaves and hash up 10 levels.** The leaves are packed from
+index 0 in canonical order; the other 1021 leaves are empty.
+
+```text
+level 10                                  ROOT  ◀── the only value stored on chain
+                                     ┌──────┴──────┐
+level 9                             n₉,₀          n₉,₁
+                                   ┌─┴─┐         ┌─┴─┐
+  ...                             ...  ...      ...  ...
+                       ┌───────────┴───────────┐
+level 2              n₂,₀                     n₂,₁  ...
+                 ┌─────┴─────┐           ┌─────┴─────┐
+level 1        n₁,₀        n₁,₁        n₁,₂        n₁,₃  ...
+              ┌──┴──┐     ┌──┴──┐     ┌──┴──┐     ┌──┴──┐
+level 0     leaf₀ leaf₁ leaf₂  0    0     0     0     0   ...  0
+  (leaf     ML-DSA FN-DSA SLH-DSA ◀─────── empty: [0; 32] ───────▶
+   index)    [0]    [1]    [2]   [3]  [4]   [5]   [6]   [7]  ... [1023]
+
+  every node = H("pq-key-registry/v1/node" ‖ left ‖ right)
+```
+
+**3. The Merkle proof of one key.** For the FN-DSA key at leaf index 1
+(binary `0000000001`):
+
+```text
+bit 0 = 1 → leaf₁ is a right child; sibling leaf₀ is on its left:  n₁,₀ = H(tag ‖ leaf₀ ‖ leaf₁)
+bit 1 = 0 → n₁,₀ is a left child; sibling n₁,₁ is on its right:    n₂,₀ = H(tag ‖ n₁,₀ ‖ n₁,₁)
+...
+bit 9 = 0 →                                                        ROOT = H(tag ‖ n₉,₀ ‖ n₉,₁)
+
+proof = leaf_index (1) + 10 sibling hashes: [leaf₀, n₁,₁, n₂,₁, ..., n₉,₁]
+```
 
 ## Self-check
 
