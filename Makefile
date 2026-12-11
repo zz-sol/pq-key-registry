@@ -39,3 +39,12 @@ build-sbf-program:
 test-cli:
 	cargo test --release --manifest-path cli/Cargo.toml $(ARGS)
 	cargo run --release -p solana-pq-key-registry -- kat
+	$(MAKE) examples ARGS=
+
+# An example script of examples/, run on a local validator: `make example-a-imported-keys`.
+# Needs the Solana CLI (solana-test-validator, cargo build-sbf) on PATH. `test-cli`
+# runs all of them, so CI does.
+example-%:
+	examples/$*.sh $(ARGS)
+
+examples: example-a-imported-keys example-b-keypair-file example-c-mnemonic
