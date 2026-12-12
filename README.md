@@ -67,31 +67,22 @@ Needs Rust and the Solana CLI 4.4 or later (`solana`,
 `solana-test-validator`, `cargo build-sbf`): `Create` uses the System
 Program's `CreateAccountAllowPrefund`, which older validators reject.
 
+Three scripts in [`examples/`](examples), one per use case, each build the
+program and the CLI, start a local validator with the program deployed at the
+ID of `target/deploy/solana_pq_key_registry_program-keypair.json`, and run the
+matching [recipe](#registering-your-keys) end to end:
+
 ```sh
-scripts/demo.sh
+examples/a-imported-keys.sh   # your own PQ keys, wallet seed unreadable
+examples/b-keypair-file.sh    # a dedicated keypair file
+examples/c-mnemonic.sh        # a mnemonic you hold: register, update, close
 ```
 
-It builds the program and the CLI, starts a local validator with the program
-deployed at the ID of `target/deploy/solana_pq_key_registry_program-keypair.json`,
-funds a fee payer, and then, for the wallet of a public BIP39 test mnemonic:
-
-1. `register`: derives and self-checks the default key set, writes a key
-   file, and registers its root.
-2. `status --key-file`: confirms, with no secret, that the registered root
-   matches the key file.
-3. `update`: rotates to a different key set, then checks it with `status`
-   and `check-key-file`.
-4. `close`: deletes the registry and refunds the deposit; `status` then shows
-   no registered root.
-
-5. A second wallet whose seed the tool never reads, as with a hardware
-   wallet: its key is imported, its update lock comes from a passphrase, and
-   its transaction is signed in a separate step (see
-   [Wallets without a readable seed](#wallets-without-a-readable-seed)).
-
 Each command is printed before it runs. The key files and the validator log
-stay in the work directory printed at the end. Set `RPC_PORT` to use another
-port, or `KEEP=1` to leave the validator running.
+stay in the work directory printed at the end (they hold secret keys in the
+clear: delete it when done). The first run builds for a few minutes. Set
+`RPC_PORT` to use another port, `SKIP_BUILD=1` to reuse an earlier build, or
+`KEEP=1` to leave the validator running and try the commands below by hand.
 
 ## CLI
 
@@ -116,16 +107,91 @@ Roots are printed and read as base64, as in key files.
 By default the commands print only their result. `--verbose` (`-v`) also prints
 the wallet and registry addresses, the roots and the self-check progress.
 
-Example against devnet, with the program deployed at `$PROGRAM_ID`:
+### Registering your keys
+
+Pick the setup that matches what you have. All three assume the program is
+deployed at `<PROGRAM_ID>` (until a real ID is set, `--program-id` is
+required) and use devnet; replace `-u devnet` for another cluster.
 
 ```sh
-M="word1 word2 ... word24"      # demo only, see the warning above
-NET="-u devnet --program-id $PROGRAM_ID"
+NET="-u devnet --program-id <PROGRAM_ID>"
+```
+
+Each recipe has a script in [`examples/`](examples) that runs it on a local
+validator ([`a-imported-keys.sh`](examples/a-imported-keys.sh),
+[`b-keypair-file.sh`](examples/b-keypair-file.sh),
+[`c-mnemonic.sh`](examples/c-mnemonic.sh)); see the
+[Quickstart](#quickstart). Every recipe writes a key file. Back it up with the wallet backup: it lists
+the key set and every public key, and `status --key-file` checks it against
+the chain at any time.
+
+#### A. You already have PQ keys, and the tool cannot read your wallet seed
+
+For PQ keys generated elsewhere (for example in an HSM) and a wallet that is
+only an address to this tool (hardware wallet, remote signer, MPC). The keys are
+imported and the update lock comes from a passphrase, so the tool holds no
+secret of yours. Needs, per key, the base64 public key in a file and the key
+holder's base64 signature of the
+[self-check message](docs/PROTOCOL.md#self-check) in another file.
+
+```sh
+WALLET=<your wallet address>
+# Step 1: build and sign what can be signed here, send nothing. Prints
+# BLOCKHASH, the message to sign and the NONCE of the new lock.
+solana-pq-key-registry register --wallet-address $WALLET $NET \
+    --keys 0x0101=1 --import-key 0x0101:0:mldsa44.pk:mldsa44.sig \
+    --lock-passphrase ASK --key-file keys.json --sign-only
+# Step 2: sign the printed message with the wallet (base58 signature) ...
+# Step 3: within 30 seconds, the same command with the printed values.
+solana-pq-key-registry register --wallet-address $WALLET $NET \
+    --keys 0x0101=1 --import-key 0x0101:0:mldsa44.pk:mldsa44.sig \
+    --lock-passphrase ASK --key-file keys.json \
+    --blockhash <BLOCKHASH> --lock-nonce <NONCE> --signer $WALLET=<SIGNATURE>
+```
+
+`--fee-payer <file>` pays the fees if the wallet holds no SOL. Choose the
+passphrase with real entropy and keep it: with the on-chain nonce it is all
+that opens the lock for `update` and `close` (see
+[Wallets without a readable seed](#wallets-without-a-readable-seed)).
+Add more keys with more `--keys` and `--import-key` entries.
+
+#### B. You have no PQ keys and no way to read a wallet seed, or would rather not use it
+
+Use a keypair file made for this purpose. The tool derives the PQ keys and the
+update lock from it, and nothing leaves your machine, but the file is the
+only secret: whoever has it controls the registration, and if you lose it
+you lose the keys. Keep it, like the key file, where only you can read it,
+and back both up.
+
+```sh
+solana-keygen new --outfile registry-wallet.json   # the address is the wallet
+solana-pq-key-registry register --keypair registry-wallet.json $NET --key-file keys.json
+solana-pq-key-registry status $NET --key-file keys.json
+```
+
+To lock updates with a passphrase instead of the file, add
+`--lock-passphrase ASK` to `register`, and to `update` and `close`. (The tool
+does not encrypt the keypair file itself: use an encrypted disk or
+a secret store for it.)
+
+#### C. Your wallet's seed is at hand (a mnemonic you hold, a hardware wallet's recovery phrase)
+
+Everything derives from the wallet, so the wallet backup is the only backup.
+The mnemonic is a command-line argument, so this is demo-grade until the
+production secret handling in the [TODO](#todo) is done: do not use it on a
+wallet that holds real funds.
+
+```sh
+M="<your 12 or 24 word mnemonic>"
 solana-pq-key-registry register --mnemonic "$M" $NET --key-file keys.json
-solana-pq-key-registry status   $NET --key-file keys.json    # wallet read from the key file
+solana-pq-key-registry status   $NET --key-file keys.json
 solana-pq-key-registry update   --mnemonic "$M" $NET --keys 0x0101=2,0x0201=2 --key-file keys-2.json
 solana-pq-key-registry close    --mnemonic "$M" $NET
 ```
+
+Add `--account-index N` for another account of the same mnemonic. The
+wallet's secrets stay with the wallet, so a hardware wallet needs nothing
+more than its recovery phrase here.
 
 ### Which wallet signs
 
@@ -189,16 +255,9 @@ given by `--wallet-address` instead, and then:
   the unlock of every used nonce is public and a lock built on it is open.
   The tool refuses only the current one.
 
-```sh
-# DEMO ONLY, an example that is not part of the released tool: fn.pk, fn.sig, fn.sk
-cargo run --release -p solana-pq-key-registry --example holder_key -- 0x0201 fn
-REGISTER="register --wallet-address $WALLET $NET --keys 0x0201=1 \
-    --import-key 0x0201:0:fn.pk:fn.sig --lock-passphrase ASK --key-file keys.json"
-solana-pq-key-registry $REGISTER --sign-only
-# ... prints BLOCKHASH, the message and NONCE; sign the message with the wallet ...
-solana-pq-key-registry $REGISTER --blockhash "$BLOCKHASH" --lock-nonce "$NONCE" \
-    --signer "$WALLET=$SIG"
-```
+[`examples/a-imported-keys.sh`](examples/a-imported-keys.sh) runs recipe A on a
+local validator, with the `holder_key` and `wallet_sign` examples standing in
+for the key holder and the wallet. They are not part of the released tool.
 
 ### Key sets and key files
 
@@ -230,7 +289,8 @@ cargo build-sbf --manifest-path program/Cargo.toml   # the program tests load th
 cargo build-sbf --manifest-path program/tests/fixtures/cpi-caller/Cargo.toml
 cargo test --workspace --release                     # includes the known-answer tests
 cargo test -p solana-pq-key-registry --release                  # CLI end to end, against a mock RPC
-scripts/demo.sh                                      # end to end on a local validator
+examples/a-imported-keys.sh                          # end to end on a local validator
+# (also b-keypair-file.sh and c-mnemonic.sh; CI runs all three)
 ```
 
 - `rust-toolchain.toml` pins rustc 1.98.1, which the program tests' harness
