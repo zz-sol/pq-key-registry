@@ -98,6 +98,9 @@ cargo install --path cli        # installs `solana-pq-key-registry`
 
 Roots are printed and read as base64, as in key files.
 
+Every option of every command is in [`docs/CLI.md`](docs/CLI.md), generated
+from `--help` by `scripts/gen-cli-docs.sh`.
+
 By default the commands print only their result. `--verbose` (`-v`) also prints
 the wallet and registry addresses, the roots and the self-check progress.
 
@@ -192,11 +195,6 @@ If the wallet has a BIP39 passphrase (the "25th word"), add
 wallet's secrets stay with the wallet, so a hardware wallet needs nothing
 more than its recovery phrase here.
 
-### Which wallet signs
-
-The PQ keys are derived from the ed25519 seed of the wallet that signs, so
-every address has its own tree.
-
 ### Storing the secret keys
 
 By default the tool stores no secret: every PQ key is derived from the wallet
@@ -223,6 +221,11 @@ directory as private as the wallet backup. A file holds one key only, not the
 wallet seed. Imported keys are skipped, as this tool never held them. With
 `register` and `update`, the files are written once the transaction is
 confirmed, like the key file.
+
+### Which wallet signs
+
+The PQ keys are derived from the ed25519 seed of the wallet that signs, so
+every address has its own tree.
 
 - With `--mnemonic ASK|FILE`, the wallet is derived at `m/44'/501'/<account-index>'/0'`
   (default index 0), the path most Solana wallets, such as Phantom, use.
