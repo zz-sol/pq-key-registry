@@ -18,18 +18,21 @@
 # only the wallet seed can derive. `status` reads the PDA, so anyone can
 # check it with the key file, which holds public keys only.
 #
-# DEMO ONLY: the mnemonic below is a public BIP39 test vector. The CLI takes
-# it as an argument, which leaks it into the shell history and the process
-# list: never use a real one (see the README warning).
+# DEMO ONLY: the mnemonic below is a public BIP39 test vector: never use it
+# for a real wallet. The CLI reads it from a file that only you can read (or
+# asks for it with `--mnemonic ASK`), never from an argument.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-MNEMONIC="abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+step "Write the mnemonic to a file only you can read"
+printf '$ echo "<mnemonic>" > wallet.mnemonic\n'
+echo "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" > wallet.mnemonic
+chmod 600 wallet.mnemonic
 
 step "Fund a fee payer, so that the wallet needs no SOL"
 new_keypair payer.json
 fund payer.json
-SIGN=(--mnemonic "$MNEMONIC" --fee-payer payer.json)
+SIGN=(--mnemonic wallet.mnemonic --fee-payer payer.json)
 
 step "Register the default key set"
 run "$CLI" register "${SIGN[@]}" "${NET[@]}" --key-file keys-v1.json
